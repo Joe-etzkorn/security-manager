@@ -1,0 +1,2 @@
+# Byte-exact files (fixtures, test vectors) must not change line endings on Windows checkouts.
+* text=auto eol=lf

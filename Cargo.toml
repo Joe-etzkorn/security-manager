@@ -1,0 +1,34 @@
+[workspace]
+resolver = "3"
+members = ["crates/warden-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# Every dependency is pinned to an exact version (CLAUDE.md §2 rule 4); Cargo.lock pins the rest
+# of the graph. Only crates from CLAUDE.md §5.3 and the D17 approved additions appear here.
+[workspace.dependencies]
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+# CLAUDE.md §9: no unwrap, expect, panic, todo or unimplemented in non-test code, every unsafe
+# block documented, and no silent truncation in parsers. CI turns every warning into an error.
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+undocumented_unsafe_blocks = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"

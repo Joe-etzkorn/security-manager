@@ -1,0 +1,48 @@
+# cargo-deny policy (CLAUDE.md §9). CI runs `cargo deny check` on every push to dev.
+
+[graph]
+# Warden ships for Windows x64 and ARM64; the Linux target covers the platform-independent
+# crates that are also built and tested on developer hosts.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
+all-features = true
+
+[advisories]
+# Any RustSec advisory fails the check, as do yanked versions and unmaintained crates anywhere
+# in the graph. An exception needs an entry here with the advisory ID and a written reason.
+yanked = "deny"
+unmaintained = "all"
+ignore = []
+
+[licenses]
+# Permissive licences only, so Warden's own licence stays the owner's choice. The list holds
+# only licences the dependency graph uses today; a new entry is a reviewed change.
+allow = [
+    "Apache-2.0",
+    "MIT",
+]
+confidence-threshold = 0.93
+# Test-only dependencies are checked too, although they never ship.
+include-dev = true
+exceptions = []
+
+[licenses.private]
+# The workspace crates are not published (publish = false) and carry no licence field yet.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+# Every registry dependency names an exact version; only path dependencies inside the
+# workspace may omit one.
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

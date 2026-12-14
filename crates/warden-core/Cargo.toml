@@ -1,0 +1,13 @@
+[package]
+name = "warden-core"
+description = "Platform-independent core of Warden: types, redaction and platform profiles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
