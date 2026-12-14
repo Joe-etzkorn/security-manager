@@ -252,7 +252,7 @@ broker after HMAC verification (`GetVerifiedConfig`, §10.5) instead of trusting
 
 | Crate | Depends on | Notes |
 |---|---|---|
-| `warden-core` | `serde`, `toml`, `regex`, `tracing`, `secrecy`, `zeroize`, `serde_json` (D17), `sha2` (D17) | Event model, field taxonomy, rule parser and engine, correlation, scoring, redaction, change-journal model, config, platform traits (`Registry`, `Wmi`, `EventSource`, `FileSystem`, `ServiceControl`, `Firewall`, `Defender`, `Clock`). No OS-specific dependency; builds and tests on any OS. |
+| `warden-core` | `serde`, `toml`, `regex`, `tracing`, `secrecy`, `zeroize`, `serde_json` (D17), `sha2` (D17) | Event model, field taxonomy, rule parser and engine, correlation, scoring, redaction, change-journal model, config, IPC frame and TLV codec (§10), platform traits (`Registry`, `Wmi`, `EventSource`, `FileSystem`, `ServiceControl`, `Firewall`, `Defender`, `Clock`). No OS-specific dependency; builds and tests on any OS. |
 | `warden-sys` | `windows`, `windows-service`, `wmi`, `winreg`, `warden-core` | The only crate with `unsafe`. Implements the platform traits, Authenticode (`WinVerifyTrust`), ACL and SACL handling, pipes, ETW, `EvtSubscribe`, clipboard, `SetWindowDisplayAffinity`, Windows Hello, locked memory regions, WER exclusions, process mitigations, job objects and low-integrity launch. |
 | `warden-vault` | `warden-core`, `argon2`, `chacha20poly1305`, `secrecy`, `zeroize`, `hkdf` (D17) | Format (§9), keyslots, payload codec. Memory locking and Hello come in through traits that `warden-sys` implements. |
 | `warden-scan` | `warden-core`, `ignore`, `rayon`, `regex`, `gix` (D17) | Detectors (§6 T13, T14, T20), file walker with the D1 boundary, LNK, ZIP and ISO parsers, repository inspector (M16). |
@@ -1653,26 +1653,53 @@ operation classes of §10.5.
 
 ### 10.3 Frame
 
+All integers are little-endian. The codec lives in `warden-core` (`ipc` module), so the broker,
+the agent and the CLI share one implementation that is tested and fuzzed on any host.
+
 | Offset | Size | Field | Rule |
 |---|---|---|---|
 | 0 | 4 | `magic` | `WDN1` |
-| 4 | 2 | `version` | Negotiated in `Hello`; 1 for this specification |
+| 4 | 2 | `version` | Negotiated in `Hello`; 1 for this specification. `Hello` and its reply always use 1 |
 | 6 | 2 | `opcode` | From §10.5 |
 | 8 | 4 | `request_id` | Chosen by the client, echoed in the response |
-| 12 | 2 | `flags` | Bit 0 response, bit 1 error, bit 2 server push; others 0 |
+| 12 | 2 | `flags` | Exactly one of `0x0000` request, `0x0001` response, `0x0003` error reply (response and error), `0x0004` server push |
 | 14 | 2 | reserved | 0 |
 | 16 | 4 | `payload_len` | At most 65,516 so the frame fits 64 KiB |
 | 20 | `payload_len` | payload | TLV |
 
-Each frame is exactly one pipe message. A message whose size differs from `20 + payload_len`
-is rejected before any field is parsed.
+Each frame is exactly one pipe message. The decoder checks, in this order: a message size of
+20 to 65,536 bytes; that the size equals `20 + payload_len`, so a message of the wrong size is
+rejected before any other field is interpreted; then magic, version, flags, the reserved field,
+and that the opcode is in §10.5. A server that receives a frame failing these checks, or a
+client frame that is not a request, closes the connection without a reply, because the reply
+could not be matched to a request reliably. A push frame carries the `request_id` of the
+`Subscribe` request that opened the stream.
 
 **TLV payload:** records of `tag` (u16), `len` (u16), `value`. Value types are fixed per tag:
-u8 to u64, bool (0 or 1), UTF-8 string (validated, no NUL, per-tag maximum), bytes, 16-byte ID.
-Tags MUST be strictly ascending, which rejects duplicates and gives one canonical encoding.
-Requests with unknown tags are rejected; responses with unknown tags are accepted so newer
-servers can add fields. Errors carry a numeric code and a fixed message key, never free text or
-input echoes.
+u8, u16, u32 and u64 in exactly 1, 2, 4 and 8 bytes, bool in one byte (0 or 1), UTF-8 string
+(validated, no NUL, per-tag maximum), bytes (per-tag maximum), 16-byte ID. Tags MUST be strictly
+ascending, which rejects duplicates and gives one canonical encoding. Requests with unknown tags
+are rejected; responses with unknown tags are accepted so newer servers can add fields. The
+decoder checks every record it passes, including the ones it skips.
+
+**`Hello`:** the request carries `min_version` (tag 1, u16) and `max_version` (tag 2, u16),
+with `min_version` at least 1 and not above `max_version`; the reply carries `version`
+(tag 1, u16), the highest version both sides speak. A request other than `Hello` before a
+successful `Hello`, and a second `Hello`, get `protocol.out_of_sequence`.
+
+**Errors** carry a numeric code (tag 1, u16) and a fixed message key (tag 2, 1 to 64 bytes of
+`a-z`, `0-9`, `.` and `_`), never free text or input echoes. A client keeps the number and key
+of a code it does not know. The connection-level codes are below; operation-specific codes are
+added with their operations.
+
+| Code | Key | Meaning |
+|---|---|---|
+| 1 | `request.malformed` | The payload does not follow the operation's schema |
+| 2 | `protocol.unsupported_version` | No protocol version in common |
+| 3 | `protocol.out_of_sequence` | `Hello` must be the first request on a connection, and only the first |
+| 4 | `operation.wrong_endpoint` | The operation is not served on this pipe |
+| 5 | `operation.elevation_required` | An E-class operation from a client without an elevated token |
+| 6 | `server.internal` | The server failed; the details are in its own log |
 
 ### 10.4 Paths and handles
 
@@ -1752,6 +1779,11 @@ only then moves the file.
 Anything not in this table does not exist: there is no operation that runs a command, opens an
 arbitrary path, writes an arbitrary registry value or loads a file.
 
+`Hello` is served on every pipe, R, P and E operations on the control pipe, internal operations
+on the internal pipe and vault operations on the vault pipe; a request on any other pipe gets
+`operation.wrong_endpoint`. The agent-events pipe (§10.1) carries agent submissions and alert
+pushes; its operations are added to this table with the collector in Phase 2.
+
 A compromised collector can at worst ask the broker to suspend or kill user processes that
 appear in its own alerts, and only for rules where the user enabled auto-response. That is a
 nuisance, not an escalation.
@@ -1780,7 +1812,10 @@ sequenceDiagram
 
 ### 10.7 Tests
 
-UT-IPC-frame (sizes, flags, canonical TLV), FZ-ipc (frame and per-opcode TLV decoders),
+UT-IPC-frame (sizes, flags, canonical TLV; the test parses the opcode table of §10.5 and the
+error-code table of §10.3 and compares them with the code), UT-IPC-policy (handshake order,
+pipes, E-class elevation), PT-IPC-codec (random messages and payloads never panic; an accepted
+frame re-encodes to the same bytes), FZ-ipc (frame and per-opcode TLV decoders),
 IT-IPC-acl (remote, other-session and network clients rejected), IT-IPC-elevation (E opcodes
 from a non-elevated client rejected), IT-IPC-squat (pre-created pipe name makes the broker fail
 closed and alert), IT-IPC-pidreuse, IT-IPC-path (reparse points, junctions and paths outside
