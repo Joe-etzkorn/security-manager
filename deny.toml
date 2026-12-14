@@ -23,6 +23,8 @@ ignore = []
 allow = [
     "Apache-2.0",
     "MIT",
+    # unicode-ident (through clap's derive macros) includes Unicode data under this licence.
+    "Unicode-3.0",
 ]
 confidence-threshold = 0.93
 # Test-only dependencies are checked too, although they never ship.

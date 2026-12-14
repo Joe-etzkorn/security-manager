@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/warden-core"]
+members = ["crates/warden-cli", "crates/warden-core", "crates/warden-sys"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,7 +11,11 @@ publish = false
 # Every dependency is pinned to an exact version (CLAUDE.md §2 rule 4); Cargo.lock pins the rest
 # of the graph. Only crates from CLAUDE.md §5.3 and the D17 approved additions appear here.
 [workspace.dependencies]
+clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+warden-core = { path = "crates/warden-core" }
+warden-sys = { path = "crates/warden-sys" }
+windows = { version = "=0.101.0", default-features = false }
 
 [workspace.lints.rust]
 missing_docs = "warn"
