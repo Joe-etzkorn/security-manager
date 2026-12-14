@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/warden-cli", "crates/warden-core", "crates/warden-sys"]
+members = ["crates/warden-cli", "crates/warden-core", "crates/warden-sys", "crates/warden-vault"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,11 +11,15 @@ publish = false
 # Every dependency is pinned to an exact version (CLAUDE.md §2 rule 4); Cargo.lock pins the rest
 # of the graph. Only crates from CLAUDE.md §5.3 and the D17 approved additions appear here.
 [workspace.dependencies]
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["getrandom", "zeroize"] }
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+secrecy = "=0.10.3"
 warden-core = { path = "crates/warden-core" }
 warden-sys = { path = "crates/warden-sys" }
 windows = { version = "=0.101.0", default-features = false }
+zeroize = { version = "=1.9.2", features = ["std"] }
 
 [workspace.lints.rust]
 missing_docs = "warn"
@@ -36,3 +40,17 @@ undocumented_unsafe_blocks = "warn"
 cast_possible_truncation = "warn"
 cast_possible_wrap = "warn"
 cast_sign_loss = "warn"
+
+# Argon2id at the vault's minimum cost (64 MiB, t = 3) takes seconds without optimisation, so
+# the crypto crates are optimised even in test builds. Release builds are unaffected.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.chacha20]
+opt-level = 3
+
+[profile.dev.package.poly1305]
+opt-level = 3

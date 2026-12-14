@@ -1,0 +1,19 @@
+[package]
+name = "warden-vault"
+description = "Warden's encrypted vault: file format, key derivation and payload encoding."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+argon2.workspace = true
+chacha20poly1305.workspace = true
+secrecy.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

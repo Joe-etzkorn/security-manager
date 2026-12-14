@@ -1439,7 +1439,8 @@ its length MUST equal `header_len + payload_len` exactly.
 | 84 | variable | keyslots | `keyslot_count` slots, back to back |
 
 Every keyslot starts with `type` (u8), a reserved byte (0) and `slot_len` (u16, the slot's
-total size).
+total size). Password keyslots come before Windows Hello keyslots, so a backup can drop the
+Hello keyslots without moving a password keyslot (each wrap is bound to its index).
 
 **Password keyslot (type 1, 128 bytes)**
 
@@ -1486,7 +1487,7 @@ unlock consume unbounded memory or time.
 - Hello method 2: `KEK = HKDF-SHA256(ikm = decrypted secret, salt = hkdf_salt,
   info = "WRDN-HELLO-2" || vault_id || credential_id)`.
 - Wrapping: `wrapped_vmk = XChaCha20-Poly1305(KEK, wrap_nonce, VMK, aad)` where
-  `aad = "WRDN-KS" || format_version || vault_id || slot_index (u8) || slot bytes 0 to 47`
+  `aad = "WRDN-KS" || format_version (u16) || vault_id || slot_index (u8) || slot bytes 0 to 47`
   for a password slot (type through salt) or `0 to 55` for a Hello slot (type through
   `hkdf_salt`). This binds each slot to its vault, its position and its parameters.
 - Payload: `ciphertext = XChaCha20-Poly1305(VMK, payload_nonce, plaintext, aad = header bytes
@@ -1525,9 +1526,16 @@ holds nested TLVs:
 | 0x0E | `updated_at` | u64 |
 | 0x0F | `withdrawal_rights` | u8: unknown, none, yes (exchange API keys) |
 
-Address-book items hold `chain`, `address` and `label`; M8 uses them while the vault is
-unlocked. Unknown tags at any level are preserved byte for byte when the vault is rewritten.
-Duplicate tags (other than `found_path`) are an error. Limits: 16 MiB payload, 10,000 records.
+Nested fields use the same `tag` (u16), `len` (u32), `value` encoding. Integers are
+little-endian `u64`, booleans one byte (0 or 1) and enumerations one byte: `kind` 1 API key,
+2 token, 3 password, 4 SSH key, 5 seed phrase, 6 private key, 7 note, 8 other;
+`withdrawal_rights` 0 unknown, 1 none, 2 yes. An entry needs `entry_id` (unique in the vault),
+`name`, `kind` and `secret`. Address-book items hold `chain` (0x01), `address` (0x02) and
+`label` (0x03, optional); M8 uses them while the vault is unlocked. Vault settings hold
+`idle_lock_minutes` (0x01, u8, 1 to 60). Unknown tags at any level are preserved byte for
+byte when the vault is rewritten. Within a record a tag appears at most once (`found_path`
+excepted); top-level records repeat. Limits: 16 MiB payload, 10,000 records, 65,536 bytes for
+UTF-8 fields other than `name`.
 
 The parser is hand-written rather than derived with serde so that secret values go straight
 into zeroizing buffers without intermediate copies. It is fuzzed (FZ-vault) and
