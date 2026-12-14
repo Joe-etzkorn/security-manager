@@ -1561,8 +1561,16 @@ property-tested (PT-VLT-format).
   which keeps the highest value per user in SYSTEM-only state. An unlock that finds a lower
   generation warns the user ("this vault is older than the last version Warden saw") and asks
   before continuing, which allows a deliberate restore from backup.
-- **Change password** re-wraps the VMK under a new salt; **rotate key** re-encrypts the payload
-  under a new VMK and re-wraps every slot.
+- **Change password** re-wraps the VMK under a new salt in the slot that unlocked the vault.
+- **Rotate key** (owner's decision, 2026-12-14) generates a new VMK and asks again for the
+  secret of every unlock method. Each password slot whose password is given is first opened
+  with it, which proves the password was typed correctly, then re-wrapped under the new VMK
+  with a fresh salt and nonce. A slot whose secret is not given is removed, and the result
+  lists what was kept and removed; nothing changes unless at least one password slot is kept.
+  Hello slots are removed until Hello unlock exists (D7) and are then re-wrapped the same way
+  after a fresh user-presence check. The next write re-encrypts the payload under the new VMK.
+  Copies and backups written before the rotation still open with the old VMK, so the agent
+  asks for a new backup and for the old copies to be deleted.
 - **Backup** writes a copy with flag bit 0 set and the Hello slots removed (Hello keys are bound
   to this device), optionally with a separate backup password slot.
 - **Hello enrolment** happens only after a password unlock. A Hello slot whose key no longer
@@ -1588,7 +1596,8 @@ property-tested (PT-VLT-format).
 ### 9.7 Tests
 
 UT-VLT-roundtrip, UT-VLT-wrongpw, UT-VLT-tamper (every single-byte change of header and
-payload fails), UT-VLT-rollback, UT-VLT-limits, UT-VLT-unknowntags (preserved on rewrite),
+payload fails), UT-VLT-rollback, UT-VLT-rotate (new VMK; each given password keeps its slot,
+a mistyped one changes nothing), UT-VLT-limits, UT-VLT-unknowntags (preserved on rewrite),
 UT-VLT-calibration (with a mock clock), PT-VLT-format (random vaults round-trip; random
 mutations never panic), FZ-vault, IT-VLT-lock, IT-VLT-wda, IT-VLT-clipboard, IT-VLT-run,
 MT-hello (manual, VM matrix).

@@ -38,6 +38,18 @@ pub enum Freshness {
     },
 }
 
+/// What a key rotation did to the keyslots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RotationReport {
+    /// Password keyslots that now hold the new vault master key.
+    pub kept_password_slots: usize,
+    /// Password keyslots removed because none of the given passwords opened them.
+    pub removed_password_slots: usize,
+    /// Windows Hello keyslots removed. They cannot be re-wrapped until Windows Hello unlock
+    /// exists (D7); the agent then offers to set Windows Hello up again.
+    pub removed_hello_slots: usize,
+}
+
 impl UnlockedVault {
     /// Creates an empty vault protected by `password`. Nothing is written until
     /// [`Self::seal`].
@@ -103,6 +115,12 @@ impl UnlockedVault {
             }
         }
         Err(VaultError::WrongPasswordOrDamagedSlot)
+    }
+
+    /// The vault master key, for the tests that check a rotation replaced it.
+    #[cfg(test)]
+    pub(crate) const fn vmk(&self) -> &Key {
+        &self.vmk
     }
 
     fn decrypt(
@@ -217,6 +235,89 @@ impl UnlockedVault {
         Ok(())
     }
 
+    /// Replaces the vault master key and re-wraps the keyslots (§9.5, the owner's decision of
+    /// 2026-12-14: every unlock method keeps working when its secret is given again).
+    ///
+    /// Use it when the key may have leaked, for example after malware ran while the vault was
+    /// unlocked: a new password alone would not help, because the key itself is unchanged.
+    /// A password keyslot is kept only if one of `passwords` opens it, which also proves the
+    /// password was typed correctly before the new key is wrapped under it; the new wrap uses
+    /// a fresh salt and nonce and keeps the slot's Argon2id cost. A keyslot that no given
+    /// password opens is removed and counted in the report, as is every Windows Hello keyslot
+    /// for now. Nothing changes unless at least one password keyslot is kept, and nothing
+    /// changes on error.
+    ///
+    /// The payload is re-encrypted under the new key by the next [`Self::seal`]. Backups made
+    /// before the rotation still open with the old key, so the agent reminds the user to make
+    /// a new backup and delete the old ones.
+    ///
+    /// Every password is tried against every password keyslot until one opens it, so a
+    /// rotation costs up to one Argon2id derivation per keyslot and password, plus one per kept
+    /// keyslot; the agent shows progress while it runs.
+    ///
+    /// # Errors
+    ///
+    /// [`VaultError::WrongPasswordOrDamagedSlot`] when no given password opens any keyslot,
+    /// and key derivation or randomness failures.
+    pub fn rotate_key(&mut self, passwords: &[&[u8]]) -> Result<RotationReport, VaultError> {
+        let vault_id = self.header.vault_id;
+        let new_vmk = Key::random()?;
+        let mut kept = Vec::with_capacity(self.header.keyslots.len());
+        let mut new_unlocked_slot = None;
+        let mut report = RotationReport {
+            kept_password_slots: 0,
+            removed_password_slots: 0,
+            removed_hello_slots: 0,
+        };
+        for (index, slot) in self.header.keyslots.iter().enumerate() {
+            let Keyslot::Password(slot) = slot else {
+                report.removed_hello_slots += 1;
+                continue;
+            };
+            let Some(password) = find_password(passwords, &vault_id, index, slot)? else {
+                report.removed_password_slots += 1;
+                continue;
+            };
+            let new_index = kept.len();
+            kept.push(Keyslot::Password(wrap_password_slot(
+                &new_vmk, &vault_id, new_index, password, slot.kdf,
+            )?));
+            if index == self.unlocked_slot {
+                new_unlocked_slot = Some(new_index);
+            }
+        }
+        if kept.is_empty() {
+            return Err(VaultError::WrongPasswordOrDamagedSlot);
+        }
+        report.kept_password_slots = kept.len();
+        self.header.keyslots = kept;
+        // When the keyslot that unlocked the vault was removed, a later password change
+        // applies to the first kept keyslot, whose password was just verified.
+        self.unlocked_slot = new_unlocked_slot.unwrap_or(0);
+        self.vmk = new_vmk;
+        Ok(report)
+    }
+
+    /// Number of password keyslots, so the agent knows how many passwords a rotation needs.
+    #[must_use]
+    pub fn password_slot_count(&self) -> usize {
+        self.header
+            .keyslots
+            .iter()
+            .filter(|slot| matches!(slot, Keyslot::Password(_)))
+            .count()
+    }
+
+    /// Number of Windows Hello keyslots.
+    #[must_use]
+    pub fn hello_slot_count(&self) -> usize {
+        self.header
+            .keyslots
+            .iter()
+            .filter(|slot| matches!(slot, Keyslot::Hello(_)))
+            .count()
+    }
+
     /// The vault's random ID, fixed for its life.
     #[must_use]
     pub const fn vault_id(&self) -> [u8; 16] {
@@ -300,6 +401,23 @@ fn unwrap_password_slot(
     let vmk = crypto::open(kek, &slot.wrap_nonce, &aad, &slot.wrapped_vmk)?;
     let vmk: &[u8; KEY_LEN] = vmk.as_slice().try_into().map_err(|_| VaultError::Crypto)?;
     Ok(Key::from_bytes(vmk))
+}
+
+/// Returns the first of `passwords` that opens `slot` at `index`, deriving each candidate's
+/// key-encryption key with the slot's own salt and cost.
+fn find_password<'a>(
+    passwords: &[&'a [u8]],
+    vault_id: &[u8; 16],
+    index: usize,
+    slot: &PasswordSlot,
+) -> Result<Option<&'a [u8]>, VaultError> {
+    for password in passwords {
+        let kek = derive_kek(password, &slot.salt, slot.kdf)?;
+        if unwrap_password_slot(&kek, vault_id, index, slot).is_ok() {
+            return Ok(Some(password));
+        }
+    }
+    Ok(None)
 }
 
 fn slot_index(index: usize) -> Result<u8, VaultError> {

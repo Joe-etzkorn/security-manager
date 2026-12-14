@@ -26,7 +26,7 @@ use core::fmt;
 pub use format::{FORMAT_VERSION, MAGIC};
 pub use kdf::KdfParams;
 pub use payload::{AddressBookItem, Entry, EntryKind, Payload, Settings, WithdrawalRights};
-pub use vault::{Freshness, UnlockedVault};
+pub use vault::{Freshness, RotationReport, UnlockedVault};
 
 /// Why a vault operation failed. Variants name the field or rule involved, never a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -12,8 +12,8 @@ use crate::format::{
 use crate::kdf::derive_kek;
 use crate::payload::{MAX_FOUND_PATHS, MAX_NAME_LEN, MAX_RECORDS, MAX_SECRET_LEN};
 use crate::{
-    AddressBookItem, Entry, EntryKind, Freshness, KdfParams, Payload, Settings, UnlockedVault,
-    VaultError, WithdrawalRights,
+    AddressBookItem, Entry, EntryKind, Freshness, KdfParams, Payload, RotationReport, Settings,
+    UnlockedVault, VaultError, WithdrawalRights,
 };
 
 const PASSWORD: &[u8] = b"fake master password for tests";
@@ -662,4 +662,167 @@ fn keyslots_are_bound_to_their_vault() {
         UnlockedVault::open(&transplanted, PASSWORD).map(|_| ()),
         Err(VaultError::WrongPasswordOrDamagedSlot)
     );
+}
+
+/// Key rotation, option 1: the master key changes and the password keeps working.
+#[test]
+fn rotation_replaces_the_master_key_and_keeps_the_password() {
+    let mut vault = sample_vault();
+    let before = vault.seal().expect("sealed");
+    let old_vmk = *vault.vmk().secret().expose_secret();
+    let report = vault.rotate_key(&[PASSWORD]).expect("rotated");
+    assert_eq!(
+        report,
+        RotationReport {
+            kept_password_slots: 1,
+            removed_password_slots: 0,
+            removed_hello_slots: 0,
+        }
+    );
+    assert_ne!(*vault.vmk().secret().expose_secret(), old_vmk);
+    let after = vault.seal().expect("sealed");
+    let reopened = UnlockedVault::open(&after, PASSWORD).expect("opens with the same password");
+    assert_eq!(reopened.payload.entries.len(), 2);
+    assert_eq!(reopened.vault_id(), vault.vault_id());
+    // The old key no longer decrypts the vault.
+    let (header, header_len) = crate::format::Header::decode(&after).expect("decodes");
+    let (header_bytes, ciphertext) = after.split_at(header_len);
+    let old_key = Key::from_bytes(&old_vmk);
+    assert!(crypto::open(&old_key, &header.payload_nonce, header_bytes, ciphertext).is_err());
+    // A copy written before the rotation still opens with the old key, which is why the agent
+    // asks for a new backup afterwards.
+    assert!(UnlockedVault::open(&before, PASSWORD).is_ok());
+}
+
+#[test]
+fn rotation_with_a_mistyped_password_changes_nothing() {
+    let mut vault = sample_vault();
+    vault.seal().expect("sealed");
+    let old_vmk = *vault.vmk().secret().expose_secret();
+    let slots_before = vault.header.keyslots.clone();
+    assert_eq!(
+        vault.rotate_key(&[b"mistyped password"]),
+        Err(VaultError::WrongPasswordOrDamagedSlot)
+    );
+    assert_eq!(*vault.vmk().secret().expose_secret(), old_vmk);
+    assert_eq!(vault.header.keyslots, slots_before);
+}
+
+const SECOND_PASSWORD: &[u8] = b"fake second password";
+
+/// The second password keyslot uses its own Argon2id cost, so the tests can see that a
+/// rotation keeps each keyslot's cost.
+fn second_kdf() -> KdfParams {
+    KdfParams::new(65_536, 4, 1).expect("within bounds")
+}
+
+/// A vault with two password keyslots (master and second password) and a Windows Hello
+/// keyslot, unlocked with `unlock_with`.
+fn vault_with_three_unlock_methods(unlock_with: &[u8]) -> UnlockedVault {
+    let mut vault = sample_vault();
+    vault.seal().expect("sealed");
+    let file = vault
+        .seal_backup(Some((SECOND_PASSWORD, second_kdf())))
+        .expect("copy with a second password");
+    let mut vault = UnlockedVault::open(&file, unlock_with).expect("opens");
+    vault.header.keyslots.push(fake_hello_slot());
+    vault
+}
+
+/// The Argon2id cost and salt of each password keyslot, in order.
+fn password_slot_params(vault: &UnlockedVault) -> Vec<(KdfParams, [u8; 32])> {
+    vault
+        .header
+        .keyslots
+        .iter()
+        .filter_map(|slot| match slot {
+            Keyslot::Password(slot) => Some((slot.kdf, slot.salt)),
+            Keyslot::Hello(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn rotation_keeps_every_method_whose_secret_is_given() {
+    let mut vault = vault_with_three_unlock_methods(PASSWORD);
+    assert_eq!(
+        (vault.password_slot_count(), vault.hello_slot_count()),
+        (2, 1)
+    );
+    let before = password_slot_params(&vault);
+    assert_eq!(
+        before.iter().map(|(kdf, _)| *kdf).collect::<Vec<_>>(),
+        [KdfParams::FLOOR, second_kdf()]
+    );
+    let report = vault
+        .rotate_key(&[PASSWORD, SECOND_PASSWORD])
+        .expect("rotated");
+    assert_eq!(
+        report,
+        RotationReport {
+            kept_password_slots: 2,
+            removed_password_slots: 0,
+            removed_hello_slots: 1,
+        }
+    );
+    assert_eq!(
+        (vault.password_slot_count(), vault.hello_slot_count()),
+        (2, 0)
+    );
+    let after = password_slot_params(&vault);
+    assert_eq!(after.len(), before.len());
+    for ((kdf_before, salt_before), (kdf_after, salt_after)) in before.iter().zip(&after) {
+        assert_eq!(
+            kdf_after, kdf_before,
+            "each keyslot keeps its Argon2id cost"
+        );
+        assert_ne!(salt_after, salt_before, "each keyslot gets a fresh salt");
+    }
+    let file = vault.seal().expect("sealed");
+    assert!(UnlockedVault::open(&file, PASSWORD).is_ok());
+    assert!(UnlockedVault::open(&file, SECOND_PASSWORD).is_ok());
+}
+
+#[test]
+fn rotation_removes_only_the_methods_that_were_not_given() {
+    let mut vault = vault_with_three_unlock_methods(PASSWORD);
+    let report = vault.rotate_key(&[SECOND_PASSWORD]).expect("rotated");
+    assert_eq!(
+        report,
+        RotationReport {
+            kept_password_slots: 1,
+            removed_password_slots: 1,
+            removed_hello_slots: 1,
+        }
+    );
+    let file = vault.seal().expect("sealed");
+    assert!(UnlockedVault::open(&file, SECOND_PASSWORD).is_ok());
+    assert_eq!(
+        UnlockedVault::open(&file, PASSWORD).map(|_| ()),
+        Err(VaultError::WrongPasswordOrDamagedSlot)
+    );
+    // The keyslot that unlocked the vault is gone, so a password change applies to the
+    // remaining keyslot, whose password was just verified.
+    vault
+        .change_password(b"fake new password", KdfParams::FLOOR)
+        .expect("changed");
+    let file = vault.seal().expect("sealed");
+    assert!(UnlockedVault::open(&file, b"fake new password").is_ok());
+    assert_eq!(
+        UnlockedVault::open(&file, SECOND_PASSWORD).map(|_| ()),
+        Err(VaultError::WrongPasswordOrDamagedSlot)
+    );
+}
+
+#[test]
+fn rotation_follows_the_unlocking_keyslot_to_its_new_position() {
+    // Unlocked through keyslot 1; keyslot 0 is dropped, so keyslot 1 moves to index 0.
+    let mut vault = vault_with_three_unlock_methods(SECOND_PASSWORD);
+    vault.rotate_key(&[SECOND_PASSWORD]).expect("rotated");
+    vault
+        .change_password(b"fake new password", KdfParams::FLOOR)
+        .expect("the password change finds the moved keyslot");
+    let file = vault.seal().expect("sealed");
+    assert!(UnlockedVault::open(&file, b"fake new password").is_ok());
+    assert_eq!(vault.password_slot_count(), 1);
 }
