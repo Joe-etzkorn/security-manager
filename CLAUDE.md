@@ -17,6 +17,10 @@ protects one person's high-value secrets on their own PC:
 - Crypto wallets, seed phrases, private keys, wallet addresses
 - API keys, tokens, SSH keys, cloud credentials, password-manager databases
 
+Both systems are first-class targets: one build serves them through two platform profiles,
+**Windows 10** and **Windows 11**, selected automatically from the running OS at every start
+(`THREAT_MODEL.md` D22).
+
 Mission: **Prevent** what can be prevented, **Detect** the rest early with high-signal
 alerts, **Respond** in one click and **Recover** fast with a guided playbook. Stay inside
 the performance budget (§8) and never become a new attack surface.
@@ -46,10 +50,11 @@ in a code comment, the docs or the hand-off note.
 5. **Hard line.** Never write code that extracts, decrypts or uploads session, wallet or
    browser data. This covers features, tests, fixtures, selftests and tooling.
 
-**Current status:** design step. `THREAT_MODEL.md` and the specs are not approved yet, so
-no implementation code may be written. Update this line whenever a gate passes.
+**Current status:** Phase 1 (Foundation) in progress. The owner approved the design package
+in `THREAT_MODEL.md` on 2026-12-14 (D1 to D21 as recommended, plus the platform-profile
+requirement recorded as D22). Update this line whenever a gate passes.
 
-### Open design questions (settle them in THREAT_MODEL.md, do not decide silently)
+### Open design questions (settled by D1 to D4 in THREAT_MODEL.md §3; kept for context)
 - **Scanner boundary vs principle 1.** M2 lists Notepad TabState, the Sticky Notes
   database, Ethereum keystores and Solana keypair JSON, which means reading content that
   sits close to principle 1. Define exactly what is read, keep it read-only, in memory and
@@ -196,6 +201,12 @@ Layering rules:
 `windows`, `windows-service`, `ferrisetw` (optional), `wmi`, `winreg`, `serde`, `toml`,
 `rusqlite` (bundled), `argon2`, `chacha20poly1305`, `zeroize`, `secrecy`, `regex`,
 `ignore`, `rayon`, `tracing`, `clap`, `tray-icon` or Tauri.
+
+Approved additions (`THREAT_MODEL.md` D17, 2026-12-14): `serde_json`, `sha2`, `hkdf`,
+`tracing-subscriber`, `idna`, a maintained YAML parser for rules (chosen in Phase 2),
+`minisign-verify`, `gix` (default features off, read-only), the dev-dependency `proptest`,
+and `libfuzzer-sys` for `cargo fuzz` targets. Any other direct dependency still needs the
+owner's approval.
 
 ### 5.4 Rules and allowlisting
 - Rules are YAML in a documented Sigma-compatible subset (selections, conditions, filters,

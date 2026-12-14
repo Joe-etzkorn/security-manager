@@ -2,20 +2,24 @@
 
 | Field | Value |
 |---|---|
-| Status | Draft for owner review: gate 1 of CLAUDE.md §2. No implementation code is written until this package is approved. |
-| Version | 0.1, 2026-12-14 |
+| Status | Approved by the owner on 2026-12-14 (gate 1 of CLAUDE.md §2): D1 to D21 as recommended, plus the platform-profile requirement recorded as D22. Phase 1 is in progress (§13). |
+| Version | 0.2, 2026-12-14 (approved; adds D22) |
 | Platforms | Windows 10 22H2 and the Windows 11 feature versions in servicing, x64 (ARM64 nice to have), Home and Pro |
 | ATT&CK release | Enterprise ATT&CK v20.1 and Mobile ATT&CK v20.1 (STIX bundles from `mitre-attack/attack-stix-data`, modified 2026-11-05). Every technique ID in this document was checked against those bundles: it exists, is not revoked and is not deprecated. Appendix B lists them all. |
 | Normative words | MUST, MUST NOT, SHOULD and MAY follow RFC 2119 in the specifications (§8 to §11). |
 
 ## How to review this document
 
-The owner's answers are needed in three places:
+The owner approved this package on 2026-12-14, accepting D1 to D21 as recommended, and asked
+for separate Windows 10 and Windows 11 behaviour, recorded as D22. Later design changes follow
+the same path: they are written here first and approved before the code changes.
+
+The owner's answers were needed in three places:
 
 1. **§2 Windows reality check.** Nineteen places where the brief meets an API limit, an edition
    difference, a licence term or a support date. Each has a proposed alternative.
-2. **§3 Decisions for approval.** Twenty-one design decisions, each with a recommendation.
-   "Approve D1 to D21 as recommended" is a valid answer; so is changing any of them.
+2. **§3 Decisions for approval.** The design decisions, each with a recommendation (D1 to D21
+   at approval; D22 records the platform profiles the owner asked for).
 3. **§13 Phased plan.** The acceptance criteria that decide when each phase is done.
 
 The rest is the design package that gate 1 requires: the threat coverage matrix (§5), the
@@ -165,6 +169,7 @@ needs. The recommendation is what this package assumes everywhere else.
 | D19 | Test infrastructure | CI on `windows-latest` runs everything that does not need a client SKU. A VM matrix (Windows 10 22H2 Home and Pro, Windows 11 current Home and Pro, one ARM64 if available) runs the integration and manual tests at the end of each phase, recorded in `docs/test-matrix.md`. Fuzzing runs on Linux for platform-independent parsers. | Self-hosted client runner (needs owner infrastructure). |
 | D20 | Selftest boundary | `warden selftest` is end to end where a benign trigger exists. R10, R18, R19 and R23 run as **pipeline replays** of recorded events because a real trigger would weaken Defender, load a driver, arm a live UAC bypass or need hardware. R24 is end to end only with `--include-devices`. The report marks each rule E2E or replay. | Skip those rules (loses pipeline coverage). |
 | D21 | Several Windows users on one PC | One agent, vault and honeyfile set per user session; consent is per user; posture fixes that affect all users need elevation. The broker serves each session on its own pipe. | Single-user only (simpler, wrong for family PCs). |
+| D22 | Platform profiles: Windows 10 and Windows 11 (owner requirement, 2026-12-14) | One build with two built-in profiles, selected at every start from the version that `RtlGetVersion` reports (it is not subject to the compatibility shims that affect `GetVersionEx`) and the product type. **Windows 10** covers client builds 19041 to 19045 (2004 to 22H2); builds before 22H2 run but PC-01 reports them as out of servicing. **Windows 11** covers client builds 22000 and later. The profile decides the telemetry mode (Windows 10: native only, W1; Windows 11: Sysmon after consent, otherwise native), which posture checks apply and whether they offer a Fix or a Guide (PC-02 only on Windows 10; PC-13, PC-15 and PC-38 only on Windows 11; PC-17 is a Fix on Windows 11 22H2 and later and a Guide elsewhere), and the support window (D2). `warden status` shows the active profile. Builds before 19041 (no `WDA_EXCLUDEFROMCAPTURE`) and server editions are refused with an explanation. There is no manual override: a profile that contradicts the running OS would offer Fixes that Windows ignores (W5) or a telemetry mode that cannot run (W1). | A user-selectable profile (can contradict the OS). Separate builds per OS (two artifacts to sign and ship for one behavioural switch). |
 
 ---
 
@@ -1986,7 +1991,10 @@ phase starts only after the owner approves.
 ### Phase 0: Design (this document)
 
 - **Exit:** the owner approves or amends §2 and §3 (including the D17 dependency requests and
-  the rule scope notes in §7.2). CLAUDE.md's status line is updated to "Phase 1 approved".
+  the rule scope notes in §7.2). CLAUDE.md's status line is updated when the gate passes.
+- **Result:** met on 2026-12-14. D1 to D21 were approved as recommended, which includes the D17
+  dependencies; D22 was added at the owner's request. The §7.2 rule scope notes take effect
+  with Phase 2 and can still be amended before it starts.
 
 ### Phase 1: Foundation
 
