@@ -255,7 +255,7 @@ broker after HMAC verification (`GetVerifiedConfig`, §10.5) instead of trusting
 
 | Crate | Depends on | Notes |
 |---|---|---|
-| `warden-core` | `serde`, `toml`, `regex`, `tracing`, `secrecy`, `zeroize`, `serde_json` (D17), `sha2` (D17), `hmac` (D17) | Event model, field taxonomy, rule parser and engine, correlation, scoring, redaction, change-journal model, config, IPC frame and TLV codec (§10), platform traits (`Registry`, `Wmi`, `EventSource`, `FileSystem`, `ServiceControl`, `Firewall`, `Defender`, `Clock`). No OS-specific dependency; builds and tests on any OS. |
+| `warden-core` | `serde`, `toml`, `regex`, `tracing`, `tracing-subscriber` (D17), `secrecy`, `zeroize`, `serde_json` (D17), `sha2` (D17), `hmac` (D17) | Event model, field taxonomy, rule parser and engine, correlation, scoring, redaction, change-journal model, config, IPC frame and TLV codec (§10), platform traits (`Registry`, `Wmi`, `EventSource`, `FileSystem`, `ServiceControl`, `Firewall`, `Defender`, `Clock`). No OS-specific dependency; builds and tests on any OS. |
 | `warden-sys` | `windows`, `windows-service`, `wmi`, `winreg`, `warden-core` | The only crate with `unsafe`. Implements the platform traits, Authenticode (`WinVerifyTrust`), ACL and SACL handling, pipes, ETW, `EvtSubscribe`, clipboard, `SetWindowDisplayAffinity`, Windows Hello, locked memory regions, WER exclusions, process mitigations, job objects and low-integrity launch. |
 | `warden-vault` | `warden-core`, `argon2`, `chacha20poly1305`, `secrecy`, `zeroize`, `hkdf` (D17) | Format (§9), keyslots, payload codec. Memory locking and Hello come in through traits that `warden-sys` implements. |
 | `warden-scan` | `warden-core`, `ignore`, `rayon`, `regex`, `gix` (D17) | Detectors (§6 T13, T14, T20), file walker with the D1 boundary, LNK, ZIP and ISO parsers, repository inspector (M16). |
@@ -401,6 +401,29 @@ name (`wmic process where SessionId=1`), the pass number of two-pass encoders
 comes before step 5), so a selection can match the `-EncodedCommand` switch but not the decoded
 script; rule fixtures (FX-Rnn) go through the same redaction, so a selection that redaction
 breaks fails its own true-positive fixture.
+
+**Log output.** Every Warden process writes its diagnostics through `RedactingLayer` in
+`warden-core`, a `tracing` layer that turns each event into one line:
+
+```text
+<time> <level> <target>:[ <span>[{<fields>}]:]...[ <message>][ <name>=<value>]...
+```
+
+`<time>` is UTC with whole seconds (`2026-12-15T09:41:07Z`, or `0000-00-00T00:00:00Z` when the
+clock reads a time before 1970), `<level>` is right-aligned to five characters, spans run from
+the outermost to the innermost, and values are written without quotes. The message and every
+value of an event or a span go through the five rules one by one before any byte reaches the
+sink, so a secret in one value cannot hide the next field. A field whose name rule 3 treats as
+secret-bearing is written as `name=****`, and its value is never formatted. Line feeds left by
+rule 5 and the Unicode line and paragraph separators are written as `<U+XXXX>`, so each event is
+exactly one line. Text before redaction sits in buffers that are wiped when they grow and when
+they are dropped. Each line goes to the sink in one `write_all` call and is flushed, so a
+process that aborts keeps what it logged before; a line the sink refuses is dropped, and an
+event raised on a thread that is already writing one is dropped instead of deadlocking.
+UT-CORE-log covers the format, the redaction of messages, event fields and span fields, the
+unformatted secret-bearing fields, the level filter, failing and panicking sinks and the
+global-subscriber case; PT-CORE-log checks on generated text that every event gives one redacted
+line that is safe to echo.
 
 ### 4.6 Storage
 
@@ -1038,7 +1061,7 @@ or logs.
 | | Control | Implemented by | Tests |
 |---|---|---|---|
 | Prevent | Scanner over repositories, optionally including git history; `warden scan --staged` for a user-installed pre-commit hook; screenshots with OCR (opt-in) | M2 | UT-DET-tokens, UT-SCAN-githistory, IT-OCR |
-| Prevent | Secrets kept in the vault and injected with `warden run`; Warden's own output redacted | M1 | IT-VLT-run, UT-CORE-redact |
+| Prevent | Secrets kept in the vault and injected with `warden run`; Warden's own output redacted | M1 | IT-VLT-run, UT-CORE-redact, UT-CORE-log, PT-CORE-log |
 | Prevent | GitHub secret scanning and push protection (Guide) | M4 | UT-ACC-checklist |
 | Detect | A secret found in a commit that a remote-tracking branch contains is marked "assume public" and raised to Critical; GitHub secret scanning alerts on the user's own repositories (Guide) | M2, M4 | UT-SCAN-githistory, UT-ACC-checklist |
 | Respond | Treat a leaked key as compromised: rotate first, then clean up history | M2, M15 | UT-SCAN-remediation |

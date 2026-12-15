@@ -6,7 +6,7 @@ use core::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Seconds in a day; leap seconds do not exist in Unix time.
-const SECONDS_PER_DAY: u64 = 86_400;
+pub(crate) const SECONDS_PER_DAY: u64 = 86_400;
 
 /// A day in the proleptic Gregorian calendar. Values compare chronologically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

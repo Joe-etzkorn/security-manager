@@ -1,6 +1,6 @@
 [package]
 name = "warden-core"
-description = "Platform-independent core of Warden: types, redaction, platform profiles, the IPC codec, the change journal model and the integrity key."
+description = "Platform-independent core of Warden: types, redaction and redacted logging, platform profiles, the IPC codec, the change journal model and the integrity key."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,8 @@ workspace = true
 hmac.workspace = true
 secrecy.workspace = true
 sha2.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

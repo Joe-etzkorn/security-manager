@@ -450,8 +450,9 @@ fn push_authority(authority: &str, out: &mut String) {
     }
 }
 
-/// Whether `name` carries a secret value.
-fn is_secret_name(name: &str) -> bool {
+/// Whether `name` carries a secret value. The log layer applies the same test to field names
+/// (`crate::log`).
+pub(crate) fn is_secret_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     SECRET_NAMES.contains(&lower.as_str())
         || SECRET_NAME_SUFFIXES
