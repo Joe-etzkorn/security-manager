@@ -258,7 +258,7 @@ broker after HMAC verification (`GetVerifiedConfig`, §10.5) instead of trusting
 | `warden-core` | `serde`, `toml`, `regex`, `tracing`, `tracing-subscriber` (D17), `secrecy`, `zeroize`, `serde_json` (D17), `sha2` (D17), `hmac` (D17) | Event model, field taxonomy, rule parser and engine, correlation, scoring, redaction, change-journal model, config, IPC frame and TLV codec (§10), platform traits (`Registry`, `Wmi`, `EventSource`, `FileSystem`, `ServiceControl`, `Firewall`, `Defender`, `Clock`). No OS-specific dependency; builds and tests on any OS. |
 | `warden-sys` | `windows`, `windows-service`, `wmi`, `winreg`, `warden-core` | The only crate with `unsafe`. Implements the platform traits, Authenticode (`WinVerifyTrust`), ACL and SACL handling, pipes, ETW, `EvtSubscribe`, clipboard, `SetWindowDisplayAffinity`, Windows Hello, locked memory regions, WER exclusions, process mitigations, job objects and low-integrity launch. |
 | `warden-vault` | `warden-core`, `argon2`, `chacha20poly1305`, `secrecy`, `zeroize`, `hkdf` (D17) | Format (§9), keyslots, payload codec. Memory locking and Hello come in through traits that `warden-sys` implements. |
-| `warden-scan` | `warden-core`, `ignore`, `rayon`, `regex`, `gix` (D17) | Detectors (§6 T13, T14, T20), file walker with the D1 boundary, LNK, ZIP and ISO parsers, repository inspector (M16). |
+| `warden-scan` | `warden-core`, `ignore`, `rayon`, `regex`, `sha2` (D17), `zeroize`, `gix` (D17) | Detectors (§6 T13, T14, T20), file walker with the D1 boundary, LNK, ZIP and ISO parsers, repository inspector (M16). |
 | `warden-posture` | `warden-core` | Posture checks (§12) and hardening plans, written against the platform traits and tested with mocks. |
 | `warden-svc` | `warden-core`, `warden-sys`, `warden-posture`, `rusqlite` (bundled) | Two binaries: `warden-collector` and `warden-broker`. |
 | `warden-agent` | `warden-core`, `warden-sys`, `warden-vault`, `tray-icon` | Tray, toasts, vault session, M8 clipboard guard, watchers. |
@@ -822,7 +822,7 @@ password-manager notes and cloud-synced folders; brute-force stolen vaults offli
 
 | | Control | Implemented by | Tests |
 |---|---|---|---|
-| Prevent | Seed and key detectors: BIP-39 in every official wordlist with checksum validation, Electrum and Monero seeds, WIF with Base58Check, hex keys with context; opt-in Ethereum keystore, Solana keypair and OCR sources (D1); remediation "move funds, do not just delete" | M2 | UT-DET-bip39, UT-DET-electrum, UT-DET-monero, UT-DET-wif, UT-DET-hex, UT-DET-keystore, UT-DET-solana, IT-OCR, DT-wordlists |
+| Prevent | Seed and key detectors: BIP-39 in every official wordlist with checksum validation, Electrum and Monero seeds, WIF with Base58Check, hex keys with context; opt-in Ethereum keystore, Solana keypair and OCR sources (D1); remediation "move funds, do not just delete" | M2 | UT-DET-bip39, PT-DET-bip39, UT-DET-electrum, UT-DET-monero, UT-DET-wif, UT-DET-hex, UT-DET-keystore, UT-DET-solana, IT-OCR, DT-wordlists |
 | Prevent | Vault accepts seeds with a warning that a hardware wallet and an offline backup are safer | M1 | UT-VLT-seedwarn |
 | Prevent | Hardware wallet, separate browser profile for crypto, wallet passcodes | M4 | UT-ACC-checklist |
 | Detect | Non-owner reads of wallet extension storage and desktop wallet files; memory access into wallet processes (Mode S) | R03, R16, M6 | FX-R03, FX-R16, ST-R03, ST-R16 |
@@ -833,6 +833,16 @@ password-manager notes and cloud-synced folders; brute-force stolen vaults offli
 
 **Residual risk: Medium.** A stolen extension vault with a weak password falls to offline
 brute force after exfiltration; only moving funds helps.
+
+**BIP-39 detector (M2).** `warden-scan` finds phrases of 12, 15, 18, 21 and 24 words from all
+ten official wordlists, in any letter case, in NFC or NFKD. It reads four layouts at once: words
+on one line, a block over several lines, one word per line, and numbered words in the order of
+their numbers, so tables, grids, JSON arrays and `Word 1:` lists are covered. A candidate is
+reported when its checksum holds, unless its words are in list order (a copied wordlist) or
+repetitive (booleans, a label before every word, the public test phrases made from patterned
+entropy); a random phrase takes either form with a probability below 1 in 200 million. A finding
+holds the location, the word count and the lists, never a word, and the detector wipes the word
+indices, checksum buffer and hash state it derives. The forms it does not read are G22 (§15.1).
 
 ### T15. App tampering
 
@@ -2377,6 +2387,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | G19 | Plaintext leftovers are found by the next scan, not in real time | T20 |
 | G20 | D14 redaction is a heuristic: secrets without a recognised name, prefix or token shape are stored as typed | §4.5 |
 | G21 | An administrator who puts back an older sealed file while the broker is stopped is not detected | §4.7 |
+| G22 | BIP-39 phrases the detector does not read: words cut to their first four letters, Chinese written without separators, full-width letters, French and Spanish words without their accents, more than two list words directly next to the phrase, unnumbered phrases laid out column by column, and phrases split by a blank line unless numbered. Electrum and Monero seeds need their own detectors; SLIP-39 shares are not covered | T14 |
 
 ### 15.2 False-positive risks
 
@@ -2410,6 +2421,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | R26 | Electron apps shipping unsigned native modules in their own folder | Lower severity when the host is signed and the DLL sits in the app's own folder; learning mode |
 | R27 | Warden updates; an administrator stopping the service | Expected stops recorded by the E-class pause |
 | R28 | Legitimate internationalised domains | Only lookalikes of the protected-domain list, computed with Unicode confusable skeletons |
+| M2 BIP-39 | Exactly 12 to 26 words of one wordlist, on a line, one per line or numbered, that are not a phrase: the checksum passes by chance one time in 16 (12 words) to 256 (24 words) | Words in list order, repetitive sequences and runs of 27 or more list words are not reported. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the only findings are the real phrases of the BIP-39 test vectors |
 
 ### 15.3 Proposed rule additions (not part of this package unless approved)
 

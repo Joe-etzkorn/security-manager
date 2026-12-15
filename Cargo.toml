@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/warden-cli", "crates/warden-core", "crates/warden-sys", "crates/warden-vault"]
+members = ["crates/warden-cli", "crates/warden-core", "crates/warden-scan", "crates/warden-sys", "crates/warden-vault"]
 
 [workspace.package]
 version = "0.1.0"

@@ -508,6 +508,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "warden-scan"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "sha2",
+ "zeroize",
+]
+
+[[package]]
 name = "warden-sys"
 version = "0.1.0"
 dependencies = [
