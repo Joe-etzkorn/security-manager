@@ -3,13 +3,15 @@
 //!
 //! This crate holds the types and logic that do not touch the operating system, so they
 //! build and test on any host: redaction of secret-bearing output, calendar dates, the
-//! Windows 10 and Windows 11 platform profiles, and the IPC protocol codec. The configuration,
-//! event model and change journal model follow as Phase 1 continues (`THREAT_MODEL.md` §4.3).
+//! Windows 10 and Windows 11 platform profiles, the IPC protocol codec and the change journal
+//! model. The configuration and the event model follow as Phase 1 continues
+//! (`THREAT_MODEL.md` §4.3).
 //! The crate has no OS-specific dependencies and contains no `unsafe` code (CLAUDE.md §5.1).
 
 #![forbid(unsafe_code)]
 
 pub mod date;
 pub mod ipc;
+pub mod journal;
 pub mod platform;
 pub mod redact;

@@ -1907,24 +1907,66 @@ the profile rejected), IT-IPC-server (clients refuse a server that is not the se
 Every change below goes through the change-journal API in `warden-broker`; there is no other
 write path (CLAUDE.md §3).
 
-- **Entry:** change ID, time, actor (user SID, elevated or not), source (install, telemetry,
-  posture Fix, response, selftest), SC ID, target (redacted), before-state reference,
-  after-state, undo method (automatic or Guide), status (pending, applied, undone, failed,
-  drifted). Each entry carries an HMAC with the config key.
+- **Entry:** change ID, sequence number, time, actor (user SID, elevated or not), source
+  (install, telemetry, posture Fix, response, selftest), SC ID, target (redacted), before-state
+  reference, after-state, undo method (automatic, Guide, or none for a change that cannot or
+  need not be undone), status (pending, applied, undone, failed, drifted). A state is recorded
+  as a redacted description and a SHA-256 digest of the state as its mechanism writes it down;
+  the before-state itself is the backup. Each entry is stored in a canonical TLV encoding
+  (§10.3, format below) with an HMAC with the config key over a journal-specific prefix and the
+  encoding, so a sealed configuration file cannot pass as an entry, and an entry is accepted
+  only under its own change ID.
 - **Write-ahead:** the entry is written as `pending` with its backup before the change, then
-  marked `applied`. At start-up the broker reconciles `pending` entries against the real state.
+  marked `applied`. At start-up the broker reconciles `pending` entries against the real state:
+  a target in the after-state is `applied`, one still in the before-state `failed`, and any
+  other state `drifted`; an interrupted undo ends `undone`, back in `applied`, or `drifted`.
 - **Backups** live in `%ProgramData%\Warden\journal\backups\<change id>`: typed registry values
   read with native APIs, file copies (hosts, shortcuts), security descriptors as SDDL, firewall
   rule properties, task XML, service configuration.
 - **Undo** (`warden undo <id>`, E-class) restores the before-state only if the current state
   still equals the recorded after-state. If something else changed it since (drift), the user
-  sees both states and chooses.
+  sees both states and chooses. Undo is written ahead like the change, and a backup is restored
+  only if its digest is the entry's before-state, so a backup edited outside the broker is
+  refused.
 - **General undo rule:** undo never sets a protection weaker than the Windows default. When the
   before-state was weaker than the default (for example SmartScreen disabled by policy), undo
   becomes a Guide (D13).
 - **Uninstall** runs `RevertAll`: every applied entry in reverse order, then lists the Guide
-  items that need the user. The vault in `%LOCALAPPDATA%` is the user's data and is kept unless
-  the user explicitly asks to delete it.
+  items that need the user. Warden's own infrastructure (SC-I) is reverted only there, after
+  every other change, and `warden undo` refuses it: undoing one item alone would break Warden,
+  for example by deleting the HMAC key or the directory that holds the journal. The vault in
+  `%LOCALAPPDATA%` is the user's data and is kept unless the user explicitly asks to delete it.
+- **Tests:** UT-JRN checks the SC catalog and its undo rules against the tables below
+  (UT-JRN-defender: SC-H01 to SC-H07 are only ever undone by a Guide), every status transition,
+  drift, the backup check, the `RevertAll` order, strict decoding of stored entries, and that a
+  sealed entry with any byte changed is refused. PT-JRN checks on generated entries that the
+  encoding round-trips and is canonical, that decoding arbitrary bytes never panics, and that
+  the `RevertAll` order does not depend on the order of the journal. AC1.11 tests the broker's
+  database, backups and crash recovery on a Windows VM.
+
+**Stored entry, format 1.** The records below, in this order and no others. The MAC is
+HMAC-SHA256 with the config key over `warden.journal.entry.v1`, a NUL byte and the encoding. A
+reader verifies the MAC before it parses anything, then refuses an unknown tag, a missing
+record, a code outside its set, another format version, an entry that breaks its SC's undo rule
+or records no change, and an entry read under another change ID.
+
+| Tag | Field | Value |
+|---|---|---|
+| `0x0001` | Format version | u16, 1 |
+| `0x0002` | Change ID | 16-byte ID |
+| `0x0003` | Sequence number | u64; orders `RevertAll`, because clock time can go backwards |
+| `0x0004` | Time | u64, milliseconds since the Unix epoch |
+| `0x0005` | Actor SID | String, canonical `S-1-...` form, at most 179 bytes |
+| `0x0006` | Actor elevated | bool |
+| `0x0007` | Source | u8: 1 install, 2 telemetry, 3 posture Fix, 4 response, 5 selftest |
+| `0x0008` | SC ID | u16: class in the high byte (I 1, T 2, H 3, R 4, S 5), number in the low byte; SC-H08 is `0x0308` |
+| `0x0009` | Target | String, redacted (D14), at most 2,048 bytes |
+| `0x000A` | Before-state description | String, redacted, at most 1,024 bytes |
+| `0x000B` | Before-state digest | 32 bytes: SHA-256 of `warden.journal.state.v1`, a NUL byte and the state |
+| `0x000C` | After-state description | String, redacted, at most 1,024 bytes |
+| `0x000D` | After-state digest | 32 bytes, as for the before-state |
+| `0x000E` | Undo method | u8: 1 automatic, 2 Guide, 3 none |
+| `0x000F` | Status | u8: 1 pending, 2 pending undo, 3 applied, 4 undone, 5 failed, 6 drifted |
 
 ### 11.2 Install and infrastructure
 

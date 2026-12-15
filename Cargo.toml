@@ -16,6 +16,7 @@ chacha20poly1305 = { version = "=0.11.0", default-features = false, features = [
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 secrecy = "=0.10.3"
+sha2 = { version = "=0.11.3", default-features = false }
 warden-core = { path = "crates/warden-core" }
 warden-sys = { path = "crates/warden-sys" }
 windows = { version = "=0.101.0", default-features = false }
