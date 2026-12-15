@@ -822,7 +822,7 @@ password-manager notes and cloud-synced folders; brute-force stolen vaults offli
 
 | | Control | Implemented by | Tests |
 |---|---|---|---|
-| Prevent | Seed and key detectors: BIP-39 in every official wordlist with checksum validation, Electrum and Monero seeds, WIF with Base58Check, hex keys with context; opt-in Ethereum keystore, Solana keypair and OCR sources (D1); remediation "move funds, do not just delete" | M2 | UT-DET-bip39, PT-DET-bip39, UT-DET-electrum, UT-DET-monero, UT-DET-wif, UT-DET-hex, UT-DET-keystore, UT-DET-solana, IT-OCR, DT-wordlists |
+| Prevent | Seed and key detectors: BIP-39 in every official wordlist with checksum validation, Electrum and Monero seeds, WIF, BIP-32 extended and BIP-38 encrypted private keys with Base58Check, hex keys with context; opt-in Ethereum keystore, Solana keypair and OCR sources (D1); remediation "move funds, do not just delete" | M2 | UT-DET-bip39, PT-DET-bip39, UT-DET-electrum, UT-DET-monero, UT-DET-wif, PT-DET-wif, UT-DET-hex, UT-DET-keystore, UT-DET-solana, IT-OCR, DT-wordlists |
 | Prevent | Vault accepts seeds with a warning that a hardware wallet and an offline backup are safer | M1 | UT-VLT-seedwarn |
 | Prevent | Hardware wallet, separate browser profile for crypto, wallet passcodes | M4 | UT-ACC-checklist |
 | Detect | Non-owner reads of wallet extension storage and desktop wallet files; memory access into wallet processes (Mode S) | R03, R16, M6 | FX-R03, FX-R16, ST-R03, ST-R16 |
@@ -843,6 +843,18 @@ repetitive (booleans, a label before every word, the public test phrases made fr
 entropy); a random phrase takes either form with a probability below 1 in 200 million. A finding
 holds the location, the word count and the lists, never a word, and the detector wipes the word
 indices, checksum buffer and hash state it derives. The forms it does not read are G22 (§15.1).
+
+**Base58Check key detector (M2).** `warden-scan` finds the private keys that Bitcoin and the
+coins built on its formats write in Base58Check: WIF keys with a version of `0x80` or more
+(Bitcoin's rule of 128 above the address version, which those coins keep), BIP-32 extended
+private keys of any version (`xprv`, `yprv`, `zprv`, `tprv` and the SLIP-132 versions of other
+coins), and BIP-38 encrypted keys, which fall to offline guessing when their passphrase is weak.
+A candidate is a run of 51 to 112 Base58 characters with no other ASCII letter or digit next to
+it. It is reported when the Base58Check checksum holds, the bytes have the layout of one of the
+formats, and the key is from 1 to n − 1 of secp256k1; text that is not a key passes the checksum
+one time in about 4 billion. A finding holds the format and the location, never a character of
+the key, and the detector wipes the bytes it decodes and the digests of the checksum. The forms
+it does not read are G23 (§15.1).
 
 ### T15. App tampering
 
@@ -2341,10 +2353,11 @@ fail and not applicable; collectors are tested by replaying fixtures.
 
 ### 14.4 Fixture hygiene
 
-Fixtures hold only fake or public material: the official BIP-39 test vectors, provider-documented
-example tokens, and token-shaped strings generated at test time. Honeyfile content uses invalid
-checksums. `DT-fixtures` runs Warden's own detectors over the repository and fails the build on
-any realistic secret outside generated test data.
+Fixtures hold only fake or public material: the official BIP-39 test vectors, the key test
+vectors of Bitcoin Core and BIP-38, provider-documented example tokens, and token-shaped strings
+generated at test time. Honeyfile content uses invalid checksums. `DT-fixtures` runs Warden's
+own detectors over the repository and fails the build on any realistic secret outside generated
+test data.
 
 ### 14.5 Principle-1 guard
 
@@ -2388,6 +2401,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | G20 | D14 redaction is a heuristic: secrets without a recognised name, prefix or token shape are stored as typed | §4.5 |
 | G21 | An administrator who puts back an older sealed file while the broker is stopped is not detected | §4.7 |
 | G22 | BIP-39 phrases the detector does not read: words cut to their first four letters, Chinese written without separators, full-width letters, French and Spanish words without their accents, more than two list words directly next to the phrase, unnumbered phrases laid out column by column, and phrases split by a blank line unless numbered. Electrum and Monero seeds need their own detectors; SLIP-39 shares are not covered | T14 |
+| G23 | Private keys the Base58Check detector does not read: keys broken over lines or into groups of characters, keys that touch another ASCII letter or digit, WIF keys of coins whose version is below `0x80`, and the mini private keys of physical coins. Keys written in Base58 without a checksum, such as Solana secret keys, which have the length of a Solana transaction signature, need their own detector | T14 |
 
 ### 15.2 False-positive risks
 
@@ -2422,6 +2436,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | R27 | Warden updates; an administrator stopping the service | Expected stops recorded by the E-class pause |
 | R28 | Legitimate internationalised domains | Only lookalikes of the protected-domain list, computed with Unicode confusable skeletons |
 | M2 BIP-39 | Exactly 12 to 26 words of one wordlist, on a line, one per line or numbered, that are not a phrase: the checksum passes by chance one time in 16 (12 words) to 256 (24 words) | Words in list order, repetitive sequences and runs of 27 or more list words are not reported. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the only findings are the real phrases of the BIP-39 test vectors |
+| M2 Base58Check | Tezos hashes whose prefix starts at `0x80` or above (`Lo`, `Lr` and `bm`) read as compressed WIF keys when their last byte is `0x01`: one in 256 of them | WIF versions below `0x80` are not read, which keeps out the other Tezos hashes and most Base58Check formats of the same length; any other text passes the checksum one time in about 4 billion. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the only findings are the keys of the official test vectors |
 
 ### 15.3 Proposed rule additions (not part of this package unless approved)
 
