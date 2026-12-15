@@ -4,8 +4,9 @@
 //!
 //! Only the broker holds the key. It reads it from `%ProgramData%\Warden\keys`, which only SYSTEM
 //! can read (§4.6); the agent and the CLI never see it. Each kind of sealed data puts its own
-//! domain prefix in front of what it seals (the journal uses `warden.journal.entry.v1` and a NUL
-//! byte), so that data sealed for one purpose cannot pass for another.
+//! domain prefix in front of what it seals (the journal uses `warden.journal.entry.v1` and sealed
+//! files `warden.sealed.file.v1`, each followed by a NUL byte), so that data sealed for one
+//! purpose cannot pass for another.
 
 #[cfg(test)]
 mod tests;

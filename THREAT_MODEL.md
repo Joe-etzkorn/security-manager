@@ -458,6 +458,33 @@ them off by editing a file. Turning a protection off is an E-class operation (§
 | Pipe squatting | The broker creates its pipes with `FILE_FLAG_FIRST_PIPE_INSTANCE`; if the name already exists, startup fails closed and raises R27. Clients verify the server process with `GetNamedPipeServerProcessId` before sending anything. |
 | Updates | Phase 4: Authenticode plus a minisign-signed manifest, user-approved install, no automatic execution of downloaded code. |
 
+**Sealed files, format 1.** `warden.toml`, `allowlist.toml` and each user's security settings
+(§4.6) are UTF-8 text: a seal line, a line feed, then the body (`warden_core::sealed`).
+
+```text
+#warden-seal v1 <generation> <tag>
+<body>
+```
+
+The tag is 64 lower-case hexadecimal digits: HMAC-SHA256 with the config key over
+`warden.sealed.file.v1`, a NUL byte, the file's label (`config`, `allowlist`, or `user:` and the
+user's SID), a NUL byte, the generation as 8 bytes big-endian, and the body. The label ties each
+file to its purpose and its user, so no sealed file can stand in for another, and the domain
+prefix differs from the journal's (§11.1), so a tag of one kind never passes for the other. The
+seal line starts with `#` so that the file still reads as TOML, and it has one valid spelling:
+single spaces, decimal numbers without leading zeros, lower-case hexadecimal, no carriage
+return. A hand edit, a conversion to CRLF line ends or an added byte order mark therefore fails
+like any other change: R27 fires and the last verified copy stays in force. Settings and
+allowlist entries change only through the operations of §10.5, after which the broker seals and
+writes the new file. A reader checks the length (at most 1 MiB), then the seal line, then the
+tag, in constant time, and reads nothing of the body before the tag verifies. The broker raises
+the generation by one at every write and refuses a file older than the copy it holds, so a file
+put back while it runs raises R27 too; one put back while it is stopped is not detected (G21).
+UT-CORE-sealed checks the format against tags computed outside Warden, the binding to the key,
+the purpose, the user and the generation, the one spelling of the seal line, the length limit,
+the order of the checks and every changed, missing or added byte; PT-CORE-sealed checks round
+trips, the binding to the purpose and changed bytes on generated files.
+
 ---
 
 ## 5. Threat coverage matrix
@@ -980,7 +1007,7 @@ fake "Warden" downloads.
 
 | | Control | Implemented by | Tests |
 |---|---|---|---|
-| Prevent | Service DACLs, required privileges, DLL search order, install path check, process mitigations, pipe hardening, HMAC on config, rules and allowlist (§4.7) | Self-protection | IT-SP-svcdacl, IT-SP-privs, IT-SP-dlldirs, IT-SP-mitigations, UT-CORE-hmac, PT-CORE-hmac, IT-SP-hmac, IT-IPC-acl, IT-IPC-squat, FZ-ipc |
+| Prevent | Service DACLs, required privileges, DLL search order, install path check, process mitigations, pipe hardening, HMAC on config, rules and allowlist (§4.7) | Self-protection | IT-SP-svcdacl, IT-SP-privs, IT-SP-dlldirs, IT-SP-mitigations, UT-CORE-hmac, PT-CORE-hmac, UT-CORE-sealed, PT-CORE-sealed, IT-SP-hmac, IT-IPC-acl, IT-IPC-squat, FZ-ipc |
 | Prevent | Vault: Argon2id at 0.5 s or more, XChaCha20-Poly1305, header bound as AAD, owner-only ACL, anti-rollback generation counter | M1 | UT-VLT-roundtrip, UT-VLT-tamper, UT-VLT-wrongpw, UT-VLT-rollback, PT-VLT-format, FZ-vault |
 | Prevent | Standard daily account (a non-admin attacker cannot stop the services) | M3 PC-27 | UT-PC27 |
 | Detect | Service or agent stopped; binaries, config or rules modified; Sysmon unloaded or reconfigured; heartbeat missing | R27 | FX-R27, ST-R27, IT-SP-heartbeat |
@@ -2349,6 +2376,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | G18 | The Microsoft-signed-only policy keeps third-party input methods out of Warden's own windows | §4.7 |
 | G19 | Plaintext leftovers are found by the next scan, not in real time | T20 |
 | G20 | D14 redaction is a heuristic: secrets without a recognised name, prefix or token shape are stored as typed | §4.5 |
+| G21 | An administrator who puts back an older sealed file while the broker is stopped is not detected | §4.7 |
 
 ### 15.2 False-positive risks
 
