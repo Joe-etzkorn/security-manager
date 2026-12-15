@@ -2,24 +2,26 @@
 
 | Field | Value |
 |---|---|
-| Status | Approved by the owner on 2026-12-14 (gate 1 of CLAUDE.md §2): D1 to D21 as recommended, plus the platform-profile requirement recorded as D22. Phase 1 is in progress (§13). |
-| Version | 0.2, 2026-12-14 (approved; adds D22) |
-| Platforms | Windows 10 22H2 and the Windows 11 feature versions in servicing, x64 (ARM64 nice to have), Home and Pro |
+| Status | Approved by the owner on 2026-12-14 (gate 1 of CLAUDE.md §2): D1 to D21 as recommended, plus the platform-profile requirement recorded as D22. D23 (every client edition) approved on 2026-12-15. Phase 1 is in progress (§13). |
+| Version | 0.3, 2026-12-15 (approved; adds D23) |
+| Platforms | Windows 10 22H2 and the Windows 11 feature versions in servicing, x64 (ARM64 nice to have), every client edition: Home, Pro, Enterprise and Education (D23) |
 | ATT&CK release | Enterprise ATT&CK v20.1 and Mobile ATT&CK v20.1 (STIX bundles from `mitre-attack/attack-stix-data`, modified 2026-11-05). Every technique ID in this document was checked against those bundles: it exists, is not revoked and is not deprecated. Appendix B lists them all. |
 | Normative words | MUST, MUST NOT, SHOULD and MAY follow RFC 2119 in the specifications (§8 to §11). |
 
 ## How to review this document
 
-The owner approved this package on 2026-12-14, accepting D1 to D21 as recommended, and asked
-for separate Windows 10 and Windows 11 behaviour, recorded as D22. Later design changes follow
-the same path: they are written here first and approved before the code changes.
+The owner approved this package on 2026-12-14, accepting D1 to D21 as recommended, and asked for
+separate Windows 10 and Windows 11 behaviour, recorded as D22. Later design changes follow the
+same path: they are approved and written here before the code changes. D23, approved on
+2026-12-15, is one.
 
 The owner's answers were needed in three places:
 
 1. **§2 Windows reality check.** Nineteen places where the brief meets an API limit, an edition
    difference, a licence term or a support date. Each has a proposed alternative.
-2. **§3 Decisions for approval.** The design decisions, each with a recommendation (D1 to D21
-   at approval; D22 records the platform profiles the owner asked for).
+2. **§3 Decisions for approval.** The design decisions, each with a recommendation (D1 to D21 at
+   approval; D22 records the platform profiles the owner asked for; D23 the support of every
+   client edition, approved later).
 3. **§13 Phased plan.** The acceptance criteria that decide when each phase is done.
 
 The rest is the design package that gate 1 requires: the threat coverage matrix (§5), the
@@ -120,12 +122,12 @@ could not be fetched while drafting and are listed in Appendix A.
 | ID | The brief says | Windows reality | Proposal |
 |---|---|---|---|
 | W1 | Standalone Sysmon on Windows 10 | Sysmon v15.3 (published 2026-12-09) lists "Client: Windows 11 and higher". The Sysinternals licence also forbids publishing or transferring the software, so Warden cannot bundle any version. | Windows 10 runs in **native telemetry mode** (§4.4): Security auditing, Event Log and ETW, with the per-rule coverage in §7. On Windows 11, use the in-box Sysmon feature where present (re-verify availability), otherwise a guided, consented download of the current release from the official Sysinternals source with Authenticode verification. Never both. |
-| W2 | Support Windows 10 22H2 | Windows 10 reached end of support on 2025-10-14. Consumer ESU covered devices until 2026-10-13, so a Home or Pro PC that is not enrolled in commercial ESU receives no security updates today (re-verify dates). | Keep Windows 10 22H2 support for a fixed window with a Critical posture finding (D2). Warden cannot compensate for an unpatched OS and says so. |
+| W2 | Support Windows 10 22H2 | Windows 10 reached end of support on 2025-10-14. Consumer ESU covered devices until 2026-10-13, so a Windows 10 22H2 PC of any edition that is not enrolled in commercial ESU receives no security updates today; the LTSC releases follow their own lifecycle dates (re-verify dates). | Keep Windows 10 22H2 support for a fixed window with a Critical posture finding (D2). Warden cannot compensate for an unpatched OS and says so. |
 | W3 | SACL auditing on sensitive files | `ReplaceFile` keeps the DACL, streams and attributes but does not list SACLs among preserved data; apps that save by replace (Chromium's `ImportantFileWriter`, many Electron apps) can drop a per-file SACL. | Set inheritable SACLs on parent directories, re-check SACLs on change notifications and every 15 minutes, and alert when one disappears (D3). |
-| W4 | File-read telemetry on Home | Whether object-access auditing (4663) works on Home edition is unverified. | Phase 2 starts with IT-sacl-home on a Home VM. If 4663 does not appear, Home uses the ETW `Microsoft-Windows-Kernel-File` fallback (D3). |
+| W4 | File-read telemetry on Home | Whether object-access auditing (4663) works on Home edition is unverified. | Phase 2 starts with IT-sacl-home on a Home VM. The choice is made per PC, not per edition (D23): at start the broker reads a canary file under its own audit SACL and uses the ETW `Microsoft-Windows-Kernel-File` fallback (D3) when no 4663 event follows. |
 | W5 | LSA protection as a Fix | `RunAsPPL=1` on a Secure Boot device stores a UEFI variable that the registry cannot undo (removal needs Microsoft's opt-out tool). `RunAsPPL=2` sets protection without the UEFI lock but is "only enforced on Windows 11 22H2 and later". | Fix with value 2 on Windows 11 22H2 and later, after an audit period (`AuditLevel=8`, CodeIntegrity 3065/3066). Guide only on Windows 10. Warden never writes value 1. |
-| W6 | Credential Guard check | Credential Guard requires Enterprise or Education licensing (re-verify). | Status-only on Home and Pro; Guide on eligible editions. |
-| W7 | `warden sandbox` | Windows Sandbox is not available on Home (re-verify). | On Home, `warden sandbox` explains the alternatives (a separate VM in a free hypervisor, a separate standard account) and never falls back to running the file. |
+| W6 | Credential Guard check | Credential Guard requires Enterprise or Education licensing (re-verify). | Status on every PC from `Win32_DeviceGuard` (configured, running). The Guide is offered where Windows reports Credential Guard as available; if no API reports the licence, the check shows the status with a note on the licence terms and is left out of the score instead of guessing from the edition (D23). |
+| W7 | `warden sandbox` | Windows Sandbox is not available on Home (re-verify). | Where the Windows Sandbox feature is missing, as on Home, `warden sandbox` explains the alternatives (a separate VM in a free hypervisor, a separate standard account) and never falls back to running the file (D23). |
 | W8 | Fix for every posture check where possible | Tamper Protection cannot be changed programmatically by design; Smart App Control is changed only in Windows Security (re-verify current rules). | These checks are Guide-only. Warden never asks the user to turn them off (principle 5). |
 | W9 | Windows Hello quick-unlock with user presence | Without a TPM, Hello keys are "encrypted and protected by software". A PIN reset deletes Hello keys. Hello operations need a user gesture, but a same-user process can request one. | Keep the password keyslot mandatory; warn when Hello has no TPM and allow the owner to forbid software Hello; re-enrol after a PIN reset (D7). |
 | W10 | Clipboard copy sets exclusion formats | `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory=0` and `CanUploadToCloudClipboard=0` are honoured by Windows clipboard history, cloud clipboard and cooperating monitors. Malware ignores them. | Set all three, clear after 20 s only if the clipboard sequence number is unchanged, and document that a clipboard sniffer still sees the value (T16 residual). |
@@ -150,7 +152,7 @@ needs. The recommendation is what this package assumes everywhere else.
 |---|---|---|---|
 | D1 | Scanner boundary (CLAUDE.md §2 open question) | The scanner reads content only from **user-authored files**: text, documents, configs, history, code, and images when OCR is on. Reads are read-only, in memory, never persisted, and every finding is redacted to first 4 and last 2 characters. **Opt-in sources**, each with its own toggle and off by default: Notepad TabState, the Sticky Notes database, Ethereum keystore JSON, Solana keypair JSON, OCR of images. KeePass databases are detected by path, extension and the 4-byte KDBX signature only, never opened past the header. Browser profiles, messenger and wallet-app data directories, password-manager stores and `%APPDATA%\Microsoft\{Protect,Credentials}` are on a hard exclusion list that the scanner cannot be configured to read; M6 covers them by path and events. | Exclude TabState and Sticky Notes entirely (safer, misses T20 leftovers). Read them by default (more findings, closer to principle 1). |
 | D2 | Windows 10 support window | Windows 10 22H2 stays supported until **2027-10-12** (end of commercial ESU year 2, re-verify). Posture marks the OS **Critical** unless ESU coverage is detected, shows the upgrade path or the hardware alternative, and Warden runs in native telemetry mode there. After the window, Warden still installs on Windows 10 but is unsupported. | Drop Windows 10 now (less code, but abandons users who cannot upgrade). Support it indefinitely (honest only if Microsoft keeps patching). |
-| D3 | File-read telemetry | Primary: SACL auditing with 4663 on inheritable directory SACLs, re-applied when lost (W3). Fallback: ETW `Microsoft-Windows-Kernel-File` create events with in-process path filtering, used on Home if IT-sacl-home fails and whenever a SACL cannot be set. Security log raised to 256 MiB (SC-T04). | ETW only (no Security log changes, higher CPU, no persistence across a service crash). SACL only (fails on Home if unsupported). |
+| D3 | File-read telemetry | Primary: SACL auditing with 4663 on inheritable directory SACLs, re-applied when lost (W3). Fallback: ETW `Microsoft-Windows-Kernel-File` create events with in-process path filtering, used wherever the start-up canary read produces no 4663 event (W4, D23) and whenever a SACL cannot be set. Security log raised to 256 MiB (SC-T04). | ETW only (no Security log changes, higher CPU, no persistence across a service crash). SACL only (fails on Home if unsupported). |
 | D4 | Service account (CLAUDE.md §2 open question) | **Two services from `warden-svc`.** `WardenCollector` runs as the virtual account `NT SERVICE\WardenCollector`, consumes and parses all untrusted telemetry and runs the rule engine, holding no privileges beyond `SeChangeNotifyPrivilege`. `WardenBroker` runs as LocalSystem with only `SeSecurityPrivilege` (SACLs, audit policy), `SeBackupPrivilege` and `SeRestorePrivilege` (quarantine and backups regardless of file ACLs), `SeDebugPrivilege` (suspending elevated processes) and `SeChangeNotifyPrivilege`, set through `SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO`; `SeSystemProfilePrivilege` is added only if the ETW fallback proves to need it (Phase 2). It parses only Warden's own IPC frames and performs the closed set of system changes. Neither holds `SeImpersonatePrivilege`, `SeTcbPrivilege`, `SeAssignPrimaryTokenPrivilege` or `SeLoadDriverPrivilege`. | One LocalSystem service (simpler; a parser bug in event handling becomes SYSTEM code execution). One virtual-account service (cannot set SACLs, change audit policy, firewall or Defender settings). |
 | D5 | Sysmon strategy | Windows 11: in-box Sysmon if the feature exists, else a guided download of the current Sysinternals release, verified by Authenticode (publisher Microsoft Corporation) before install. Windows 10: native mode. The user accepts the Sysinternals licence terms in Warden's consent screen before Warden passes `-accepteula`. Warden never bundles Sysmon, never runs two Sysmon instances and never enables events 23 or 24. If the user already runs Sysmon with their own config, Warden reads its events, reports coverage gaps and changes nothing without consent. | Native mode everywhere (no third-party install, weaker R16, R18, R26). |
 | D6 | Where the unlocked vault lives | Only in `warden-agent`. The agent is started by a logon scheduled task (SC-I06) so no user process holds a handle to it, sets a process DACL that denies memory, thread and handle-duplication rights to the user (with an `OWNER RIGHTS` entry so the owner cannot regain them), enables the binary-signature mitigation (Microsoft-signed DLLs only) and excludes itself from WER. The CLI asks the agent for vault operations and each secret release needs confirmation in the agent; the CLI unlocks the vault itself only when the agent is not running. | Vault in the broker (SYSTEM): stronger against same-user malware, but puts user secrets and their parser in a privileged process and makes the broker an oracle for anyone who can talk to it. |
@@ -166,10 +168,11 @@ needs. The recommendation is what this package assumes everywhere else.
 | D16 | Apps installed in user-writable paths | Discord, Slack, Telegram, Exodus and per-user Chrome live under `%LOCALAPPDATA%`. The sensitive-path data file names the **owner application** for each store (publisher, image name, install-path pattern). A reader matches the owner only with a valid Authenticode signature from that publisher and an intact M9 integrity baseline. This is curated data reviewed per release, not learning-mode allowlisting, which stays forbidden for unsigned binaries and user-writable paths. | Treat every user-writable reader as unknown (unusable: Discord would alert on itself constantly). |
 | D17 | Dependencies beyond CLAUDE.md §5.3 | Requested, each pinned and checked by `cargo deny`: `serde_json` (JSON fixtures, reports), `sha2` and `hkdf` (hashes in core, Hello KEK derivation), `tracing-subscriber` (log output through the redaction layer), `idna` (punycode for R28), a maintained YAML parser for rules (candidates evaluated in Phase 2 because `serde_yaml` is archived), `minisign-verify` (Phase 4 updates), `gix` with default features off for the optional git-history scan (Warden reads blobs from the object database and never runs hooks, filters or external diff drivers; spawning `git.exe` is rejected because repository-local config such as `core.fsmonitor`, `diff.external` or a textconv driver can run commands from a booby-trapped repository, T05) and the dev-dependency `proptest`. Fuzzing uses `cargo fuzz` with `libfuzzer-sys`. Added with the owner's approval on 2026-12-15: `hmac`, for the HMAC-SHA256 seal of the configuration, the rules, the allowlist and the change journal (§4.7, §11.1). | Hand-written replacements for some of them (more code to audit). |
 | D18 | UI technology and RAM budget | `tray-icon` plus native Win32 windows for the tray, toasts, the vault unlock dialog and confirmations (needed for `WDA_EXCLUDEFROMCAPTURE` on a window Warden owns). The Phase 4 dashboard choice (native or WebView2) is made then. The 80 MB budget is the **steady state** of collector, broker and agent; the Argon2id unlock spike (64 MiB or more for about a second) and an open dashboard are reported separately. | Tauri from Phase 1 (WebView2 processes alone exceed the budget while open). |
-| D19 | Test infrastructure | CI on `windows-latest` runs everything that does not need a client SKU. A VM matrix (Windows 10 22H2 Home and Pro, Windows 11 current Home and Pro, one ARM64 if available) runs the integration and manual tests at the end of each phase, recorded in `docs/test-matrix.md`. Fuzzing runs on Linux for platform-independent parsers. | Self-hosted client runner (needs owner infrastructure). |
+| D19 | Test infrastructure | CI on `windows-latest` runs everything that does not need a client SKU. A VM matrix (Windows 10 22H2 Home and Pro, Windows 11 current Home and Pro, one ARM64 if available) and the owner's Windows 10 Enterprise PC in Windows Sandbox (D23) run the integration and manual tests at the end of each phase, recorded in `docs/test-matrix.md`. Fuzzing runs on Linux for platform-independent parsers. | Self-hosted client runner (needs owner infrastructure). |
 | D20 | Selftest boundary | `warden selftest` is end to end where a benign trigger exists. R10, R18, R19 and R23 run as **pipeline replays** of recorded events because a real trigger would weaken Defender, load a driver, arm a live UAC bypass or need hardware. R24 is end to end only with `--include-devices`. The report marks each rule E2E or replay. | Skip those rules (loses pipeline coverage). |
 | D21 | Several Windows users on one PC | One agent, vault and honeyfile set per user session; consent is per user; posture fixes that affect all users need elevation. The broker serves each session on its own pipe. | Single-user only (simpler, wrong for family PCs). |
 | D22 | Platform profiles: Windows 10 and Windows 11 (owner requirement, 2026-12-14) | One build with two built-in profiles, selected at every start from the version that `RtlGetVersion` reports (it is not subject to the compatibility shims that affect `GetVersionEx`) and the product type. **Windows 10** covers client builds 19041 to 19045 (2004 to 22H2); builds before 22H2 run but PC-01 reports them as out of servicing. **Windows 11** covers client builds 22000 and later. The profile decides the telemetry mode (Windows 10: native only, W1; Windows 11: Sysmon after consent, otherwise native), which posture checks apply and whether they offer a Fix or a Guide (PC-02 only on Windows 10; PC-13, PC-15 and PC-38 only on Windows 11; PC-17 is a Fix on Windows 11 22H2 and later and a Guide elsewhere), and the support window (D2). `warden status` shows the active profile. Builds before 19041 (no `WDA_EXCLUDEFROMCAPTURE`) and server editions are refused with an explanation. There is no manual override: a profile that contradicts the running OS would offer Fixes that Windows ignores (W5) or a telemetry mode that cannot run (W1). | A user-selectable profile (can contradict the OS). Separate builds per OS (two artifacts to sign and ship for one behavioural switch). |
+| D23 | Editions and managed PCs (owner decision, 2026-12-15) | Every client edition is supported: Home, Pro, Enterprise, Education and the other editions that report `VER_NT_WORKSTATION`. Warden decides from what it finds on the PC, never from the edition name. (1) Only the build selects the profile (D22). (2) A Fix is offered only for a setting that no policy controls. Before offering one, the check reads the Group Policy and MDM values for the setting (re-verify the locations per setting); when a policy controls it, the check shows the status and a Guide that names the policy, and Warden never writes over it. On a PC that no organization manages (not joined to a domain or Entra ID, not enrolled in MDM), a policy that weakens protection is reported as possible tampering (T22) with a Guide to remove it; R10 covers the Defender policies in real time from Phase 2. (3) PC-02 reads the ESU licence, consumer or commercial, whatever the edition. (4) Features that Windows offers only on some editions (Windows Sandbox, Credential Guard, the RDP host, object-access auditing on Home) are detected on the PC itself: the feature's presence, a state Windows reports, or a self-check such as the start-up canary read for 4663 (W4). Where Windows gives no direct answer, the check says so instead of guessing from the edition. (5) The owner's Windows 10 Enterprise PC joins the test matrix through Windows Sandbox (§14.2). | Home and Pro only, as first written (other editions ran untested, and a Fix could fight a company's policy and lose at every policy refresh). Rules keyed to edition names (a Pro PC can be company-managed, software sets policies on Home, organizations buy ESU for Pro). |
 
 ---
 
@@ -2000,8 +2003,9 @@ or records no change, and an entry read under another change ID.
 ### 11.4 Hardening (posture Fixes)
 
 Each Fix is previewed (exact keys, values or API calls and the current state) before the
-elevated `ApplyFix`. "Guide (D13)" means undo is shown as manual steps because an automatic
-undo would weaken Defender.
+elevated `ApplyFix`. A Fix is offered only while no Group Policy or MDM policy controls its
+setting; otherwise the check shows a Guide and Warden never writes over the policy (D23). "Guide
+(D13)" means undo is shown as manual steps because an automatic undo would weaken Defender.
 
 | ID | For | Change | Mechanism | Undo |
 |---|---|---|---|---|
@@ -2035,7 +2039,7 @@ undo would weaken Defender.
 | SC-H28 | PC-48 | Restore proxy, PAC, WPAD and DNS settings | WinINet per-user settings, `WinHttpSetDefaultProxyConfiguration`, per-adapter DNS (re-verify API) | Previous values restored |
 | SC-H29 | PC-51 | Office macros from the internet blocked | `HKU\<SID>\Software\Policies\Microsoft\Office\16.0\<app>\Security\blockcontentexecutionfrominternet=1` | Previous values restored |
 | SC-H30 | PC-52 | Open Wi-Fi profiles set to manual connection | `WlanGetProfile` (never with the plaintext-key flag), `WlanSetProfile` | Previous profile XML restored |
-| SC-H31 | PC-53 | Windows Sandbox feature enabled (Strict, Pro) | DISM API (re-verify feature name) | Feature disabled |
+| SC-H31 | PC-53 | Windows Sandbox feature enabled (Strict, where the feature exists) | DISM API (re-verify feature name) | Feature disabled |
 | SC-H32 | PC-54 | Run dialog off (Strict) | `HKU\<SID>\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\NoRun=1` | Previous value restored |
 | SC-H33 | PC-55 | Remove `LocalDumps` entries targeting Warden, browsers, messengers or wallets; complete memory dump set to automatic | `HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps`, `HKLM\SYSTEM\CurrentControlSet\Control\CrashControl\CrashDumpEnabled` | Previous values restored |
 | SC-H34 | PC-38 | Recall disabled or filtered by policy | Policy values (re-verify names) | Previous values restored |
@@ -2080,10 +2084,11 @@ undo would weaken Defender.
 ## 12. Posture checks
 
 Each check shows its status, why it matters (in plain language), its threat IDs and either a
-**Fix** (previewed, journaled, undoable, §11.4) or a **Guide** (manual steps). Profiles:
-**S** means the Fix is offered in the Standard profile, **X** only in Strict; every check runs
-in both. Checks that do not apply (edition, hardware, app not installed) are excluded from the
-score.
+**Fix** (previewed, journaled, undoable, §11.4) or a **Guide** (manual steps). Profiles: **S**
+means the Fix is offered in the Standard profile, **X** only in Strict; every check runs in
+both. Checks that do not apply (a feature this PC's Windows lacks, hardware, app not installed)
+are excluded from the score. Whether a check applies, and whether it offers a Fix, is read from
+the PC, never from the edition name (D23).
 
 **Score:** weights by severity (Critical 10, High 6, Medium 3, Low 1); score = 100 × weight of
 passed checks / weight of applicable checks, rounded down. The HTML and JSON reports are
@@ -2092,28 +2097,28 @@ redacted (D14).
 | ID | Check | Threats | Profile | Fix or Guide | Read from | Editions |
 |---|---|---|---|---|---|---|
 | PC-01 | OS feature version in servicing | T04 T30 | S | Guide | Registry build values, DT-servicing | All |
-| PC-02 | Windows 10 ESU coverage | T30 | S | Guide | Licence state (re-verify method) | Windows 10 |
+| PC-02 | Windows 10 ESU coverage | T30 | S | Guide | ESU licence state, consumer or commercial, whatever the edition (D23; re-verify method) | Windows 10 |
 | PC-03 | Pending updates and last patch date | T30 | S | Guide | Windows Update Agent COM | All |
 | PC-04 | Active AV and Defender real-time protection | T22 | S | Fix SC-H06 or Guide | Security Center (`AntiVirusProduct`), `MSFT_MpComputerStatus` | All |
 | PC-05 | Cloud protection, block at first sight | T01 T22 | S | Fix SC-H05 | `MSFT_MpPreference` | Defender active |
 | PC-06 | Tamper Protection | T22 | S | Guide | `MSFT_MpComputerStatus` | All |
 | PC-07 | PUA protection | T01 | S | Fix SC-H01 | `MSFT_MpPreference` | Defender active |
 | PC-08 | Signature age | T22 | S | Guide | `MSFT_MpComputerStatus` | Defender active |
-| PC-09 | Network Protection | T04 T24 | S | Fix SC-H02 | `MSFT_MpPreference` | Defender active (re-verify Home) |
+| PC-09 | Network Protection | T04 T24 | S | Fix SC-H02 | `MSFT_MpPreference` | Defender active, where Defender reports the setting (D23; re-verify Home) |
 | PC-10 | Controlled Folder Access | T29 | X | Fix SC-H03 | `MSFT_MpPreference` | Defender active |
 | PC-11 | Defender exclusions listed and flagged | T22 | S | Fix SC-H07 | `MSFT_MpPreference` through the broker | Defender active |
-| PC-12 | ASR rules | T01 T02 T03 T18 T21 T29 | S audit, X block | Fix SC-H04 | `MSFT_MpPreference`, DT-asr | Defender active (re-verify editions) |
+| PC-12 | ASR rules | T01 T02 T03 T18 T21 T29 | S audit, X block | Fix SC-H04 | `MSFT_MpPreference`, DT-asr | Defender active, where Defender reports ASR state (D23; re-verify editions) |
 | PC-13 | Smart App Control | T01 | S | Guide | CI policy state (re-verify) | Windows 11 |
 | PC-14 | SmartScreen for apps and files | T01 T03 T04 T06 | S | Fix SC-H08 | Policy and Explorer values | All |
 | PC-15 | Enhanced Phishing Protection | T26 | S | Guide | Policy and state (re-verify) | Windows 11 22H2+ |
 | PC-16 | Memory Integrity | T04 T22 | S | Fix SC-H09 | `Win32_DeviceGuard` | VBS-capable hardware |
 | PC-17 | LSA protection | T18 | S | Fix SC-H10 (Windows 11 22H2+), Guide (Windows 10) | `RunAsPPL`, CodeIntegrity 3065 and 3066 | All |
-| PC-18 | Credential Guard | T18 | S | Guide | `Win32_DeviceGuard` | Enterprise and Education |
+| PC-18 | Credential Guard | T18 | S | Guide | `Win32_DeviceGuard` | All: status everywhere, Guide where Windows reports Credential Guard as available (W6, D23) |
 | PC-19 | Vulnerable driver blocklist | T22 T30 | S | Fix SC-H11 | CI config value | All |
 | PC-20 | Secure Boot | T09 | S | Guide | `SecureBoot\State` registry value | UEFI devices |
 | PC-21 | TPM present and ready | T09 | S | Guide | `Win32_Tpm` | All |
 | PC-22 | Kernel DMA protection | T09 | S | Guide | Device Guard and DMA policy state (re-verify) | Capable hardware |
-| PC-23 | BitLocker or Device Encryption, recovery key stored off the device | T09 | S | Guide | `Win32_EncryptableVolume`; recovery key location self-attested | Pro (BitLocker); Home (Device Encryption on eligible hardware) |
+| PC-23 | BitLocker or Device Encryption, recovery key stored off the device | T09 | S | Guide | `Win32_EncryptableVolume`; recovery key location self-attested | All: the Guide follows what Windows offers on the PC, BitLocker or Device Encryption (D23) |
 | PC-24 | Screen-lock timeout | T09 | S | Fix SC-H12 | Policy and power settings | All |
 | PC-25 | Windows Hello configured | T09 T17 | S | Guide | `KeyCredentialManager.IsSupportedAsync` | All |
 | PC-26 | Auto-logon off, no stored `DefaultPassword` | T09 T18 | S | Fix SC-H13; Guide for the stored password | Winlogon values; `DefaultPassword` existence only (size query, no data read) | All |
@@ -2121,7 +2126,7 @@ redacted (D14).
 | PC-28 | UAC level and secure desktop | T22 | S | Fix SC-H14 | Policy values | All |
 | PC-29 | Local administrators inventory | T18 T22 | S | Guide | `NetLocalGroupGetMembers` | All |
 | PC-30 | Firewall on for all profiles | T07 T24 | S | Fix SC-H15 | `INetFwPolicy2` | All (Guide when a third-party firewall is active) |
-| PC-31 | RDP, NLA, Remote Assistance | T07 | S | Fix SC-H16 | Terminal Server values | RDP host on Pro only |
+| PC-31 | RDP, NLA, Remote Assistance | T07 | S | Fix SC-H16 | Terminal Server values | Where the RDP host is present (D23; re-verify query) |
 | PC-32 | SMBv1 removed | T04 T30 | S | Fix SC-H17 | DISM API | All |
 | PC-33 | PowerShell 2.0 removed | T22 | S | Fix SC-H18 | DISM API | Where the feature exists |
 | PC-34 | PowerShell script block logging | T02 T22 | X | Fix SC-T08 (opt-in, D9) | Policy value | All |
@@ -2143,7 +2148,7 @@ redacted (D14).
 | PC-50 | Telemetry health (mode, audit policy, log sizes, Sysmon) | T22 T23 | S | Fix SC-T01 to SC-T07 | Audit policy, channel config, Sysmon state | All |
 | PC-51 | Office macros from the internet blocked | T03 | S | Fix SC-H29 | Office policy values | Office installed |
 | PC-52 | Open Wi-Fi auto-connect | T25 | S | Fix SC-H30 | `WlanGetProfile` without plaintext keys | Wi-Fi devices |
-| PC-53 | Windows Sandbox available | T05 | X | Fix SC-H31 | DISM API | Pro |
+| PC-53 | Windows Sandbox available | T05 | X | Fix SC-H31 | DISM API | Where the Windows Sandbox feature exists (D23) |
 | PC-54 | Run dialog disabled | T02 | X | Fix SC-H32 | Policy value | All |
 | PC-55 | Crash dump settings | T18 T20 T23 | S | Fix SC-H33 | WER and CrashControl values | All |
 | PC-56 | PowerShell transcription to disk | T20 | S | Guide | Policy values | All |
@@ -2203,7 +2208,7 @@ M9; M10; M11; M12 with the parser sandbox; M13; `warden selftest`; `RULES.md`.
 
 | ID | Acceptance criterion |
 |---|---|
-| AC2.1 | IT-sacl-home result recorded on a Home VM and the D3 path for Home fixed in this document. |
+| AC2.1 | IT-sacl-home result recorded on a Home VM; the start-up canary read picks the D3 path on every PC, whatever the edition (IT-sacl-canary, D23). |
 | AC2.2 | Every rule passes its FX fixtures, and its selftest passes on every VM of the matrix in each mode it supports; the selftest report shows coverage per threat ID. |
 | AC2.3 | The generated Sysmon config never contains events 23 or 24 (unit test plus read-back on the VMs). Sysmon volume stays at or below 1,000 events per hour idle and 10,000 per hour under the scripted workload. |
 | AC2.4 | Collector, broker and agent together: less than 1 % CPU averaged over 1 idle hour, less than 80 MB RAM in steady state, 95th-percentile latency from event to toast under 5 s. |
@@ -2225,7 +2230,7 @@ M9; M10; M11; M12 with the parser sandbox; M13; `warden selftest`; `RULES.md`.
 | AC3.3 | Suspend reaches every process of a 20-process tree within 1 s; the PID-reuse test passes. |
 | AC3.4 | The panic playbook resumes after a reboot at the step where it stopped; every link comes from DT-urls, uses HTTPS and points to a domain on the verified official list. |
 | AC3.5 | `warden repo inspect` passes its TP and FP corpora (inert reproductions of known malicious repository patterns) and runs inside a job object that forbids child processes, so any attempt to execute fails the test. |
-| AC3.6 | `warden sandbox` writes a `.wsb` with mapped folder read-only, networking, clipboard redirection, vGPU, audio and video input off (UT-SBX-wsb); on Home it shows the alternatives (MT). |
+| AC3.6 | `warden sandbox` writes a `.wsb` with mapped folder read-only, networking, clipboard redirection, vGPU, audio and video input off (UT-SBX-wsb); where the Windows Sandbox feature is missing it shows the alternatives (MT on Home). |
 
 ### Phase 4: UI, packaging and updates
 
@@ -2262,8 +2267,11 @@ uninstaller.
 ### 14.2 VM matrix
 
 Windows 10 22H2 Home and Pro; Windows 11 current Home and Pro; Windows 11 ARM64 when available;
-at least one machine without a TPM; Defender as the active AV, plus one run with a third-party
-AV. Results are recorded per phase in `docs/test-matrix.md`.
+the owner's Windows 10 Enterprise PC through Windows Sandbox, a disposable copy of the host
+system (D23); at least one machine without a TPM; Defender as the active AV, plus one run with a
+third-party AV. Policy-controlled settings are exercised with local policy values; company
+management (domain, Entra ID, MDM) is covered by mocks. Results are recorded per phase in
+`docs/test-matrix.md`.
 
 ### 14.3 Mocks
 
@@ -2370,8 +2378,9 @@ jargon. The review is part of the rule's pull-request checklist.
 - Visibility into in-memory-only theft, keyloggers and screen capture from user mode is limited.
 - Detection is not prevention: stolen sessions stay valid until they are revoked.
 - Warden cannot stop phishing on other devices or SIM swaps; it can only harden and guide.
-- Some features need a particular edition or Windows 11: Windows Sandbox (Pro), Credential
-  Guard (Enterprise and Education), Sysmon (Windows 11 only, W1).
+- Some features need a particular edition or Windows 11: Windows Sandbox (Pro, Enterprise and
+  Education), Credential Guard (Enterprise and Education), Sysmon (Windows 11 only, W1). Warden
+  detects them on the PC (D23).
 - Any process running as the user can read what the user can read. Warden detects reads of
   watched paths; it cannot block them without a kernel driver, which it does not ship.
 - Windows 10 without ESU receives no security updates; Warden cannot make up for that (D2).
@@ -2416,6 +2425,8 @@ These sources could not be fetched while drafting; the design marks each use "re
 - Event IDs for Windows Firewall rule changes, Kernel-PnP device arrival and TerminalServices
   sessions per Windows version.
 - ASR rule names, GUIDs and edition support (DT-asr); the Defender WMI scan method.
+- The Group Policy and MDM locations of each Fix setting; detection of domain, Entra ID and MDM
+  join; how Windows reports Credential Guard licensing and the RDP host on a PC (D23).
 - Credential Guard licensing; Windows Sandbox editions and feature name; Smart App Control state
   value; Enhanced Phishing Protection policy; Kernel DMA protection query.
 - Edge equivalents of the Chrome policies; Chrome `SafeBrowsingProtectionLevel`.

@@ -9,8 +9,9 @@ anything. If a request conflicts with this file, stop and ask the owner.
 ## 1. The project
 
 **Warden** is a lightweight personal security suite for **Windows 10 22H2 and the currently
-supported Windows 11 versions**, x64 (ARM64 is nice to have), Home and Pro editions. It
-protects one person's high-value secrets on their own PC:
+supported Windows 11 versions**, x64 (ARM64 is nice to have), every client edition: Home, Pro,
+Enterprise and Education (`THREAT_MODEL.md` D23). It protects one person's high-value secrets
+on their own PC:
 
 - Web sessions (Google/Gmail, GitHub, Slack, Discord, exchanges, ...)
 - Desktop app sessions (Telegram, WhatsApp, Slack, Discord, Signal, Steam, ...)
@@ -52,7 +53,8 @@ in a code comment, the docs or the hand-off note.
 
 **Current status:** Phase 1 (Foundation) in progress. The owner approved the design package
 in `THREAT_MODEL.md` on 2026-12-14 (D1 to D21 as recommended, plus the platform-profile
-requirement recorded as D22). Update this line whenever a gate passes.
+requirement recorded as D22) and D23 (every client edition) on 2026-12-15. Update this line
+whenever a gate passes.
 
 ### Open design questions (settled by D1 to D4 in THREAT_MODEL.md §3; kept for context)
 - **Scanner boundary vs principle 1.** M2 lists Notepad TabState, the Sticky Notes
@@ -368,7 +370,8 @@ the owner's approval.
   config files, base64 blobs, eval/exec/child_process on fetched data, references to
   wallet/browser/messenger paths. `warden sandbox <path|file>` generates and launches a
   Windows Sandbox `.wsb` (read-only mapped folder, networking off by default, clipboard
-  redirection off, vGPU/audio/video input off). On Home edition, explain VM alternatives.
+  redirection off, vGPU/audio/video input off). Where Windows Sandbox is missing (as on
+  Home), explain VM alternatives.
 
 ### Phase 4: UI, packaging, updates
 - Tray app + dashboard: status, alerts, posture score, vault, panic button.
