@@ -306,6 +306,9 @@ fn a_language_set_holds_what_was_added() {
         let one = Languages::EMPTY.with(language);
         assert!(!one.is_empty() && one.contains(language));
         assert_eq!(one.iter().collect::<Vec<_>>(), [language]);
+        // Adding a language the set already holds leaves the set as it is.
+        assert_eq!(one.with(language), one);
+        assert_eq!([language, language].into_iter().collect::<Languages>(), one);
         for other in Language::ALL.into_iter().filter(|&other| other != language) {
             assert!(!one.contains(other));
         }

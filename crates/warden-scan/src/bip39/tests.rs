@@ -153,6 +153,11 @@ const LAYOUTS: &[Layout] = &[
         text.joined(w, "\r");
         text
     }),
+    ("rules between lines", |w| {
+        let mut text = Text::default();
+        text.joined(w, "\n-----\n").raw("\n");
+        text
+    }),
     ("numbered lines", |w| {
         per_line(w, |text, number, word| {
             text.raw(&format!("{number}. ")).word(word).raw("\n");
@@ -623,6 +628,32 @@ fn hard_or_missing_separators_break_a_phrase() {
             let text = words.join(separator);
             assert_eq!(find(&text), [], "{separator:?}: {text}");
         }
+        // Rows of three words with a hard character at every line break, after the last word of
+        // a row or before the first word of the next.
+        for (suffix, prefix) in [(" /", ""), ("!", ""), ("", "/ "), ("", "\u{2192} ")] {
+            let text = words
+                .chunks(3)
+                .map(|row| row.join(" "))
+                .collect::<Vec<_>>()
+                .join(&format!("{suffix}\n{prefix}"));
+            assert_eq!(find(&text), [], "{suffix:?} and {prefix:?}: {text}");
+        }
+    }
+}
+
+#[test]
+fn more_numbered_words_after_a_phrase_do_not_hide_it() {
+    // The words numbered without a gap are cut to the longest phrase length they reach, and a
+    // number above 24 is no slot. The arrows keep every layout but the numbered one out.
+    let arrows = layout("arrows before numbers");
+    for case in corpus() {
+        for extra in 1..=2 {
+            let mut text = arrows(&case.words);
+            for (number, word) in (case.words.len() + 1..).zip(&case.words[..extra]) {
+                text.raw(&format!("\u{2192} {number}. {word}\n"));
+            }
+            assert_found(case, &format!("{extra} more numbered words"), &text);
+        }
     }
 }
 
@@ -637,9 +668,9 @@ fn a_phrase_short_of_a_word_or_split_in_two_is_not_found() {
             assert_eq!(find(&short.join(" ")), []);
             assert_eq!(find(&short.join("\n")), []);
         }
-        // Split into parts of fewer than 12 words: by a word in no list, by a blank line in a
-        // column, or by a hard character.
-        for breaker in [" xyzzy ", "\n\n", " / ", "\nxyzzy\n"] {
+        // Split into parts of fewer than 12 words: by a word in no list, by a blank line or a line
+        // of whitespace in a column, or by a hard character.
+        for breaker in [" xyzzy ", "\n\n", "\n \t \n", " / ", "\nxyzzy\n"] {
             let mut text = String::new();
             for (at, word) in words.iter().enumerate() {
                 if at > 0 {

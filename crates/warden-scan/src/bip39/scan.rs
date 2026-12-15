@@ -1,6 +1,9 @@
 //! The pass over a text that finds the candidate phrases of each layout and checks them (see the
 //! parent module for the layouts).
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::BTreeMap;
 
 use zeroize::{Zeroize, Zeroizing};
