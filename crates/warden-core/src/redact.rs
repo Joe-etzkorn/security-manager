@@ -20,8 +20,13 @@
 //! - **Some values have no partial form.** Seed phrases, passwords and PINs never use this
 //!   type: their first four letters can identify a whole word (a BIP-39 word is fixed by its
 //!   first four letters). Callers print [`MASK`] for them instead.
+//!
+//! Free text such as command lines, URLs and paths goes through [`text::TextRedactor`], which
+//! finds the secret-bearing parts and applies these rules to them (D14).
 
 use core::fmt;
+
+pub mod text;
 
 /// Number of characters kept from the start of a value of at least [`MIN_PARTIAL_LEN`]
 /// characters.

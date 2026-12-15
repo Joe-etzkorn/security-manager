@@ -322,6 +322,83 @@ enforce this. Event 26 (FileDeleteDetected) is used where a rule needs deletes.
 7. **Respond:** only after user confirmation, or automatically for a Critical rule the user
    opted into, through the internal pipe to the broker (§10.6).
 
+**Redaction (D14).** `TextRedactor` in `warden-core` applies five rules, in this order, to every
+command line, URL, registry value, file name and journal target before it is stored, logged or
+shown:
+
+1. **Profile paths.** A profile directory becomes `%USERPROFILE%`. Profiles listed under
+   `ProfileList` are matched exactly, spaces included; any other name directly under the
+   profiles root is replaced up to the end of its path segment. `Public`, `Default`,
+   `Default User` and `All Users` stay. Matching ignores case and accepts `/`, doubled
+   separators, administrative shares (`\\host\C$\Users\...`) and NT device paths given as extra
+   roots.
+2. **URLs.** Everything from `://` to the end of the URL is a URL, whatever comes before it.
+   User information becomes `****@`, the query string and the fragment become `?****` or
+   `#****`, path segments go through rules 3 and 4, and the host stays. A URL nested in the path
+   of another has its user information masked as well.
+3. **Secret-bearing names.** The value after a secret-bearing name becomes `****` whatever its
+   shape. These are the names that end in `password`, `passwd`, `pwd`, `pw`, `pass`, `phrase`,
+   `pin`, `token`, `secret`, `key`, `credential`, `credentials`, `auth`, `authorization`,
+   `bearer`, `cookie`, `mnemonic`, `seed`, `sig`, `signature`, `sessid` or `sessionid`
+   (`AccountKey`, `GITHUB_TOKEN`, `DB_PASS`, the `-storepass` of Java's `keytool`, npm's
+   `_auth`, `PHPSESSID`, Django's `sessionid`), and `rp`, the run-as password of `schtasks`,
+   which counts only on its own because as an ending it would match ordinary words (`corp`). The
+   forms are `name=value`, `name: value`, JSON and YAML keys, `--name value`, `/name:value` and
+   `CONFIG_NAME value`. An `Authorization` value keeps its scheme word (`Bearer ****`) and the
+   rest of the line is masked, as is a cookie list; after any other name, a scheme word is
+   masked together with the credential after it (`X-Auth: **** ****`). `-u`, `--user` and
+   `--proxy-user` keep the user and mask the part after the colon.
+4. **Token-shaped runs** are cut to their first 4 and last 2 characters. A run is token-shaped
+   when it starts with a documented provider prefix (`ghp_`, `github_pat_`, `AKIA`, `xoxb-`,
+   `sk-`, `glpat-`, `eyJ` and others) followed by at least 8 characters, or by its mix: at least
+   20 characters in both cases whose character class changes often, or at least 32 letters and
+   digits of one case that alternate often. UUIDs, SIDs and Microsoft publisher IDs never count.
+5. **Unsafe characters.** Control characters other than tab and line feed, and bidirectional
+   formatting characters, are written as `<U+XXXX>`; CRLF becomes LF.
+
+Redacting a redacted text changes nothing, and the work is linear in the length of the input,
+without recursion that grows with it. UT-CORE-redact holds the true-positive and false-positive
+corpora and checks the linear time on crafted text three times the longest Windows command
+line; PT-CORE-redact checks on generated text that the output is safe to echo, that redaction
+is idempotent, and that profile names, named secrets, URL passwords and prefixed tokens never
+survive.
+
+Rule 4 alone, on random strings with no name and no prefix (10,000 seeded samples per length):
+
+| Alphabet | Lengths | Recognised |
+|---|---|---|
+| Base62 | 20 / 40 | 98.0 % / 99.9 % |
+| Base64 | 20 / 40 | 97.5 % / 99.9 % |
+| Hex, lower case | 32 / 64 | 100 % / 100 % |
+| Base36, lower case | 32 / 64 | 97.2 % / 99.8 % |
+| Base32, upper case | 32 / 64 | 80.1 % / 92.4 % |
+| Hex at 31, Base62 at 19 | Below the minimum | 0 % |
+
+What the rules miss, and therefore store as typed (G20):
+
+- Passwords given by position, with no name: `net use Z: \\host\share hunter2`,
+  `ConvertTo-SecureString 'hunter2' -AsPlainText`.
+- Single-letter switches other than `-u`, and values glued to a switch: `mysql -p hunter2`,
+  `-phunter2`, `curl -ualice:hunter2`.
+- Seed phrases written as plain words without a name, tokens below the minimum lengths (random
+  ones under 20 characters, single-case ones under 32, such as short base32 TOTP seeds), and
+  secrets shaped like UUIDs.
+- XML elements (`<password>hunter2</password>`).
+- On one line, a secret-bearing name whose value is missing takes the next word as its value:
+  in `"secret": --password hunter2`, `--password` is masked and `hunter2` is not.
+- Profile paths without a drive or root (`..\alice\x`); an unknown profile whose name contains
+  a space keeps the words after the first one.
+
+What the rules hide that is not secret: long mixed-case identifiers with digits
+(`Win32_QuickFixEngineering`, `MediaCreationTool22H2`, `Win11_24H2_English_x64`), Git commit
+hashes, the `PublicKeyToken` of .NET assembly names, Windows session numbers after a `SessionId`
+name (`wmic process where SessionId=1`), the pass number of two-pass encoders
+(`ffmpeg -pass 1`), values after ordinary words that end in a short secret-bearing name
+(`bypass=1`, `spin=3`), and the payload of `-EncodedCommand`. Rules see redacted text (step 4
+comes before step 5), so a selection can match the `-EncodedCommand` switch but not the decoded
+script; rule fixtures (FX-Rnn) go through the same redaction, so a selection that redaction
+breaks fails its own true-positive fixture.
+
 ### 4.6 Storage
 
 | Location | ACL | Contents |
@@ -2198,6 +2275,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | G17 | Minimum-version, servicing and domain data files lag between releases | PC-01, PC-40, R28 |
 | G18 | The Microsoft-signed-only policy keeps third-party input methods out of Warden's own windows | §4.7 |
 | G19 | Plaintext leftovers are found by the next scan, not in real time | T20 |
+| G20 | D14 redaction is a heuristic: secrets without a recognised name, prefix or token shape are stored as typed | §4.5 |
 
 ### 15.2 False-positive risks
 
