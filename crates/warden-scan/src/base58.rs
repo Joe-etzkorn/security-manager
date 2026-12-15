@@ -63,6 +63,7 @@ mod tests;
 use zeroize::Zeroizing;
 
 use crate::location::{Line, Location, Position, lines};
+use crate::secp256k1::in_range;
 use decode::{CAPACITY, checked, decode};
 
 /// Fewest characters a key has: those of a WIF key. Its 37 bytes start with `0x80` or more, so
@@ -75,12 +76,6 @@ const MIN_LEN: usize = 51;
 /// is written as one `1` and leaves a number of a byte less, so k of them take at most
 /// k + ⌈1.37 (82 − k)⌉ characters, which is 112 or less too.
 const MAX_LEN: usize = 112;
-
-/// The order n of the secp256k1 group, big-endian: a private key is from 1 to n − 1.
-const ORDER: [u8; 32] = [
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
-    0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
-];
 
 /// A private key found in a text. It holds the key's format and place, never a character of the
 /// key, so it can be logged and reported as it is.
@@ -211,9 +206,4 @@ fn encrypted(payload: &[u8]) -> Option<Format> {
         [0x01, 0x43, flag, ..] if flag & !0x24 == 0 => Some(Format::Encrypted),
         _ => None,
     }
-}
-
-/// Whether `key` is 32 bytes holding a big-endian number from 1 to n − 1.
-fn in_range(key: &[u8]) -> bool {
-    key.len() == ORDER.len() && key.iter().any(|&byte| byte != 0) && key < ORDER.as_slice()
 }

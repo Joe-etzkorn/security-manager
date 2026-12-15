@@ -10,6 +10,7 @@ use proptest::prelude::*;
 use super::decode::ALPHABET;
 use super::testing::{bytes, check_encode, encrypted, extended, key, private, vectors, wif};
 use super::*;
+use crate::secp256k1::ORDER;
 
 /// Where a key that is the whole of a one-line text is.
 fn whole(text: &str) -> Location {

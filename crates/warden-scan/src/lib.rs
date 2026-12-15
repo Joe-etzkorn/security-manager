@@ -16,5 +16,6 @@
 pub mod base58;
 pub mod bip39;
 mod location;
+mod secp256k1;
 
 pub use location::{Location, Position};
