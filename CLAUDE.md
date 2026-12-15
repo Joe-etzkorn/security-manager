@@ -205,8 +205,9 @@ Layering rules:
 Approved additions (`THREAT_MODEL.md` D17, 2026-12-14): `serde_json`, `sha2`, `hkdf`,
 `tracing-subscriber`, `idna`, a maintained YAML parser for rules (chosen in Phase 2),
 `minisign-verify`, `gix` (default features off, read-only), the dev-dependency `proptest`,
-and `libfuzzer-sys` for `cargo fuzz` targets. Any other direct dependency still needs the
-owner's approval.
+and `libfuzzer-sys` for `cargo fuzz` targets. Approved on 2026-12-15: `hmac`, for the
+HMAC-SHA256 integrity seal (`THREAT_MODEL.md` §4.7). Any other direct dependency still needs
+the owner's approval.
 
 ### 5.4 Rules and allowlisting
 - Rules are YAML in a documented Sigma-compatible subset (selections, conditions, filters,

@@ -1,6 +1,7 @@
 //! The stored form of an entry: a canonical TLV encoding sealed with a MAC (`THREAT_MODEL.md`
 //! §4.7 and §11.1).
 
+use crate::integrity::{IntegrityKey, TAG_LEN};
 use crate::ipc::{TlvReader, TlvWriter, UnknownTags};
 
 use super::entry::MAX_SID_LEN;
@@ -12,8 +13,8 @@ use super::{
 /// The entry format this build writes and reads.
 pub const FORMAT_VERSION: u16 = 1;
 
-/// Length of an entry's MAC, HMAC-SHA256 (§4.7).
-pub const MAC_LEN: usize = 32;
+/// Length of an entry's MAC, a whole HMAC-SHA256 tag (§4.7).
+pub const MAC_LEN: usize = TAG_LEN;
 
 /// Prefix of every message the MAC covers. The same key seals the configuration, the rules and
 /// the allowlist (§4.7), so without it a sealed file could pass as a journal entry, or the
@@ -40,8 +41,8 @@ mod tag {
 }
 
 /// The keyed integrity function of the journal: HMAC-SHA256 with the config key, which only
-/// SYSTEM can read (§4.7, §11.1). The broker implements it with that key; this crate never
-/// holds the key.
+/// SYSTEM can read (§4.7, §11.1). [`IntegrityKey`] implements it; only the broker holds that
+/// key, so only the broker can seal or open entries.
 pub trait JournalMac {
     /// The MAC of `message`.
     fn tag(&self, message: &[u8]) -> [u8; MAC_LEN];
@@ -49,6 +50,17 @@ pub trait JournalMac {
     /// Whether `tag` is the MAC of `message`. Implementations compare in constant time, so that
     /// the time taken does not tell how much of a forged tag is right.
     fn verify(&self, message: &[u8], tag: &[u8; MAC_LEN]) -> bool;
+}
+
+/// The broker seals entries with the integrity key (§4.7).
+impl JournalMac for IntegrityKey {
+    fn tag(&self, message: &[u8]) -> [u8; MAC_LEN] {
+        Self::tag(self, message)
+    }
+
+    fn verify(&self, message: &[u8], tag: &[u8; MAC_LEN]) -> bool {
+        Self::verify(self, message, tag)
+    }
 }
 
 /// An entry in its stored form: the canonical encoding and the MAC over it.

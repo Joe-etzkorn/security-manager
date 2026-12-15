@@ -9,6 +9,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::entry::MAX_SID_LEN;
 use super::*;
+use crate::integrity::{IntegrityKey, KEY_LEN};
 use crate::ipc::{IpcError, ObjectId};
 use crate::redact::text::TextRedactor;
 
@@ -37,22 +38,9 @@ fn cells(line: &str) -> Vec<&str> {
         .collect()
 }
 
-/// A stand-in for HMAC-SHA256: SHA-256 over a key and the message. It is not a secure MAC
-/// (length extension), which these tests do not need; the broker seals with HMAC-SHA256 (§4.7).
-struct TestMac([u8; 32]);
-
-impl JournalMac for TestMac {
-    fn tag(&self, message: &[u8]) -> [u8; MAC_LEN] {
-        Sha256::new()
-            .chain_update(self.0)
-            .chain_update(message)
-            .finalize()
-            .into()
-    }
-
-    fn verify(&self, message: &[u8], tag: &[u8; MAC_LEN]) -> bool {
-        self.tag(message) == *tag
-    }
+/// The integrity key the tests seal with.
+fn key(byte: u8) -> IntegrityKey {
+    IntegrityKey::from_bytes(&[byte; KEY_LEN])
 }
 
 const BEFORE: &[u8] = b"REG_DWORD 0";
@@ -410,7 +398,7 @@ fn only_a_pending_entry_is_settled() {
 /// at the next start and settled from the state found then.
 #[test]
 fn an_entry_left_pending_by_a_crash_is_settled_at_the_next_start() {
-    let mac = TestMac([7; 32]);
+    let mac = key(7);
     let entry = Entry::begin(change(1, ScId::H08, UndoMethod::Automatic)).unwrap();
     let stored = SealedEntry::seal(&entry, &mac).unwrap();
     for (observed, expected) in [
@@ -633,7 +621,7 @@ fn revert_all_waits_for_pending_entries_and_refuses_duplicates() {
 
 #[test]
 fn an_entry_round_trips_through_its_sealed_form() {
-    let mac = TestMac([7; 32]);
+    let mac = key(7);
     for status in [
         Status::Pending(Intent::Apply),
         Status::Pending(Intent::Undo),
@@ -653,7 +641,7 @@ fn an_entry_round_trips_through_its_sealed_form() {
 
 #[test]
 fn every_changed_byte_of_a_sealed_entry_is_refused() {
-    let mac = TestMac([7; 32]);
+    let mac = key(7);
     let entry = entry(1, ScId::H08, UndoMethod::Automatic, Status::Applied);
     let sealed = SealedEntry::seal(&entry, &mac).unwrap();
     let encoded = sealed.encoded().to_vec();
@@ -686,26 +674,31 @@ fn every_changed_byte_of_a_sealed_entry_is_refused() {
 #[test]
 fn a_sealed_entry_opens_only_with_its_key_and_under_its_id() {
     let entry = entry(1, ScId::H08, UndoMethod::Automatic, Status::Applied);
-    let sealed = SealedEntry::seal(&entry, &TestMac([7; 32])).unwrap();
-    assert_eq!(
-        sealed.open(id(1), &TestMac([8; 32])),
-        Err(JournalError::BadMac)
-    );
-    assert_eq!(
-        sealed.open(id(2), &TestMac([7; 32])),
-        Err(JournalError::BadMac)
-    );
+    let sealed = SealedEntry::seal(&entry, &key(7)).unwrap();
+    assert_eq!(sealed.open(id(1), &key(8)), Err(JournalError::BadMac));
+    assert_eq!(sealed.open(id(2), &key(7)), Err(JournalError::BadMac));
 }
 
 #[test]
 fn the_mac_covers_a_domain_prefix() {
-    let mac = TestMac([7; 32]);
+    let mac = key(7);
     let entry = entry(1, ScId::H08, UndoMethod::Automatic, Status::Applied);
     let encoded = entry.encode().unwrap();
     // A tag made over the bare encoding, as a sealed configuration file would carry it, does
     // not open as a journal entry.
     let bare = SealedEntry::from_parts(encoded.clone(), mac.tag(&encoded));
     assert_eq!(bare.open(id(1), &mac), Err(JournalError::BadMac));
+}
+
+/// The stored format (§11.1): the MAC is HMAC-SHA256 with the config key over
+/// `warden.journal.entry.v1`, a NUL byte and the encoding.
+#[test]
+fn the_mac_is_hmac_sha256_over_the_prefix_and_the_encoding() {
+    let mac = key(7);
+    let entry = entry(1, ScId::H08, UndoMethod::Automatic, Status::Applied);
+    let sealed = SealedEntry::seal(&entry, &mac).unwrap();
+    let message = [b"warden.journal.entry.v1\0".as_slice(), sealed.encoded()].concat();
+    assert_eq!(*sealed.tag(), mac.tag(&message));
 }
 
 /// The records of a TLV payload.
@@ -1074,7 +1067,7 @@ proptest! {
         position in any::<prop::sample::Index>(),
         flip in 1_u8..,
     ) {
-        let mac = TestMac([7; 32]);
+        let mac = key(7);
         let sealed = SealedEntry::seal(&entry, &mac).unwrap();
         let mut encoded = sealed.encoded().to_vec();
         let mut tag = *sealed.tag();
