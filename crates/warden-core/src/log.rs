@@ -36,13 +36,18 @@
 //!   left poisoned by a panic is used again. An event raised on a thread that is already writing
 //!   one (by the sink itself, or by a panic hook while the sink is locked) is dropped instead of
 //!   deadlocking.
+//!
+//! [`install_panic_hook`] completes this for panics (`THREAT_MODEL.md` §4.7): a panic reports
+//! where it happened, in the log and on standard error, and never what it carried.
 
 #[cfg(test)]
 mod tests;
 
 use core::cell::Cell;
 use core::fmt::{self, Write as _};
+use core::panic::Location;
 use std::io;
+use std::panic;
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -74,6 +79,43 @@ const RAW_CAPACITY: usize = 256;
 thread_local! {
     /// Whether this thread is writing an event (see [`Writing`]).
     static WRITING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Replaces the panic hook with one that reports where a panic happened and nothing else.
+///
+/// The standard hook prints the panic message, which can carry the values a failed check was
+/// about: `expect` on a `Result` prints the `Debug` form of its error. This hook reports only
+/// `internal error at <file>:<line>:<column>`, a source position fixed at build time: first as
+/// an `ERROR` event, so the log keeps it, then on standard error. Warden's binaries are built
+/// with `panic = "abort"`, so the process ends right after the report. Each binary calls this
+/// at start, right after restricting the DLL search path.
+pub fn install_panic_hook() {
+    panic::set_hook(Box::new(|info| {
+        report_panic(info.location(), &mut io::stderr());
+    }));
+}
+
+/// Reports a panic at `location` as an `ERROR` event and on `stderr`.
+fn report_panic(location: Option<&Location<'_>>, stderr: &mut dyn io::Write) {
+    let report = panic_report(location);
+    tracing::error!("{report}");
+    // A failed write is ignored: the process is ending and has no other channel left.
+    let _ = writeln!(stderr, "{report}");
+}
+
+/// What a panic at `location` reports: where it happened, never what it carried.
+fn panic_report(location: Option<&Location<'_>>) -> String {
+    location.map_or_else(
+        || "internal error at an unknown location".to_owned(),
+        |location| {
+            format!(
+                "internal error at {}:{}:{}",
+                location.file(),
+                location.line(),
+                location.column()
+            )
+        },
+    )
 }
 
 /// A `tracing` layer that writes each event as one redacted line to a sink.

@@ -40,6 +40,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
+    // A panic reports where it happened and never what it carried (`THREAT_MODEL.md` §4.7).
+    warden_core::log::install_panic_hook();
 
     let cli = Cli::parse();
     let result = match cli.command {

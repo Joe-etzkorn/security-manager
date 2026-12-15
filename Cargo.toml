@@ -48,6 +48,16 @@ cast_possible_truncation = "warn"
 cast_possible_wrap = "warn"
 cast_sign_loss = "warn"
 
+# THREAT_MODEL.md §4.7: a panic ends the process at once, after the hook that
+# `warden_core::log::install_panic_hook` installs has reported where it happened. Unwinding would
+# run drop code over state the panic found broken while other threads carry on with it. Tests need
+# unwinding and ignore this setting.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+
 # Argon2id at the vault's minimum cost (64 MiB, t = 3) takes seconds without optimisation, so
 # the crypto crates are optimised even in test builds. Release builds are unaffected.
 [profile.dev.package.argon2]

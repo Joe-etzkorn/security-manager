@@ -2,9 +2,11 @@
 //! messages, event fields and span fields, values of secret-bearing fields never formatted, one
 //! line per event, the level filter, and a sink that fails or panics. The case of an event
 //! raised while another is written needs a global subscriber and has its own test binary
-//! (`tests/log_reentry.rs`).
+//! (`tests/log_reentry.rs`). UT-CORE-panic (§4.7): the panic report; the installed hook is
+//! tested in a child process (`tests/panic_hook.rs`).
 
 use core::fmt;
+use core::panic::Location;
 use core::sync::atomic::{AtomicBool, Ordering};
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -506,6 +508,31 @@ fn a_time_the_format_cannot_show_has_a_fixed_marker() {
     if let Some(far) = UNIX_EPOCH.checked_add(Duration::from_secs(1 << 62)) {
         assert_eq!(time_text(far), UNKNOWN_TIME);
     }
+}
+
+#[test]
+fn a_panic_report_names_the_location_and_nothing_else() {
+    let location = Location::caller();
+    assert_eq!(
+        panic_report(Some(location)),
+        format!(
+            "internal error at {}:{}:{}",
+            file!(),
+            location.line(),
+            location.column()
+        )
+    );
+    assert_eq!(panic_report(None), "internal error at an unknown location");
+}
+
+#[test]
+fn a_panic_is_reported_to_the_log_and_then_to_standard_error() {
+    let location = Location::caller();
+    let report = panic_report(Some(location));
+    let mut stderr = Vec::new();
+    let log = log(|| report_panic(Some(location), &mut stderr));
+    assert_eq!(bodies(&log), [format!("ERROR warden_core::log: {report}")]);
+    assert_eq!(String::from_utf8(stderr).unwrap(), format!("{report}\n"));
 }
 
 /// `text` redacted and with its line breaks escaped, written independently of the layer.

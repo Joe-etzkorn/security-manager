@@ -454,7 +454,7 @@ them off by editing a file. Turning a protection off is an E-class operation (§
 | IPC | §10: pipe DACLs, `PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`, client image and signer checks, versioned length-limited frames, closed operation set, handle-based path handling, fuzzing. |
 | Config, rules, allowlist integrity | HMAC-SHA256 with a key only SYSTEM can read. The broker verifies on load and every 10 minutes; a mismatch raises R27 and keeps the last verified copy in memory. This stops edits by anyone who cannot become SYSTEM and makes edits by those who can visible. |
 | Heartbeat | Agent to broker every 30 s; collector to broker every 30 s. Missing for 90 s raises R27. If the agent is gone, the broker reports it in the user's session with `WTSSendMessage` (re-verify for session 0 services); the user restarts it from the Start menu and the logon task's restart-on-failure setting covers crashes. |
-| Crash dumps | `WerAddExcludedApplication` for every Warden binary, `WerRegisterExcludedMemoryBlock` for vault buffers, Rust `panic = "abort"` with a panic hook that prints no payload, and a posture check (PC-55) for `LocalDumps` entries that target Warden, browsers, messengers or wallets. |
+| Crash dumps | `WerAddExcludedApplication` for every Warden binary, `WerRegisterExcludedMemoryBlock` for vault buffers, Rust `panic = "abort"` with a panic hook that reports only where the panic happened, as an `ERROR` log event and on standard error, never its payload (UT-CORE-panic), and a posture check (PC-55) for `LocalDumps` entries that target Warden, browsers, messengers or wallets. |
 | Pipe squatting | The broker creates its pipes with `FILE_FLAG_FIRST_PIPE_INSTANCE`; if the name already exists, startup fails closed and raises R27. Clients verify the server process with `GetNamedPipeServerProcessId` before sending anything. |
 | Updates | Phase 4: Authenticode plus a minisign-signed manifest, user-approved install, no automatic execution of downloaded code. |
 
@@ -1061,7 +1061,7 @@ or logs.
 | | Control | Implemented by | Tests |
 |---|---|---|---|
 | Prevent | Scanner over repositories, optionally including git history; `warden scan --staged` for a user-installed pre-commit hook; screenshots with OCR (opt-in) | M2 | UT-DET-tokens, UT-SCAN-githistory, IT-OCR |
-| Prevent | Secrets kept in the vault and injected with `warden run`; Warden's own output redacted | M1 | IT-VLT-run, UT-CORE-redact, UT-CORE-log, PT-CORE-log |
+| Prevent | Secrets kept in the vault and injected with `warden run`; Warden's own output redacted, and its panic reports carry no payload | M1 | IT-VLT-run, UT-CORE-redact, UT-CORE-log, PT-CORE-log, UT-CORE-panic |
 | Prevent | GitHub secret scanning and push protection (Guide) | M4 | UT-ACC-checklist |
 | Detect | A secret found in a commit that a remote-tracking branch contains is marked "assume public" and raised to Critical; GitHub secret scanning alerts on the user's own repositories (Guide) | M2, M4 | UT-SCAN-githistory, UT-ACC-checklist |
 | Respond | Treat a leaked key as compromised: rotate first, then clean up history | M2, M15 | UT-SCAN-remediation |
