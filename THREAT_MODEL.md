@@ -822,7 +822,7 @@ password-manager notes and cloud-synced folders; brute-force stolen vaults offli
 
 | | Control | Implemented by | Tests |
 |---|---|---|---|
-| Prevent | Seed and key detectors: BIP-39 in every official wordlist with checksum validation, Electrum and Monero seeds, WIF, BIP-32 extended and BIP-38 encrypted private keys with Base58Check, hex keys with context; opt-in Ethereum keystore, Solana keypair and OCR sources (D1); remediation "move funds, do not just delete" | M2 | UT-DET-bip39, PT-DET-bip39, UT-DET-electrum, UT-DET-monero, UT-DET-wif, PT-DET-wif, UT-DET-hex, UT-DET-keystore, UT-DET-solana, IT-OCR, DT-wordlists |
+| Prevent | Seed and key detectors: BIP-39 in every official wordlist with checksum validation, Electrum and Monero seeds, WIF, BIP-32 extended and BIP-38 encrypted private keys with Base58Check, hex keys with context; opt-in Ethereum keystore, Solana keypair and OCR sources (D1); remediation "move funds, do not just delete" | M2 | UT-DET-bip39, PT-DET-bip39, UT-DET-electrum, UT-DET-monero, UT-DET-wif, PT-DET-wif, UT-DET-hex, PT-DET-hex, UT-DET-keystore, UT-DET-solana, IT-OCR, DT-wordlists |
 | Prevent | Vault accepts seeds with a warning that a hardware wallet and an offline backup are safer | M1 | UT-VLT-seedwarn |
 | Prevent | Hardware wallet, separate browser profile for crypto, wallet passcodes | M4 | UT-ACC-checklist |
 | Detect | Non-owner reads of wallet extension storage and desktop wallet files; memory access into wallet processes (Mode S) | R03, R16, M6 | FX-R03, FX-R16, ST-R03, ST-R16 |
@@ -855,6 +855,19 @@ formats, and the key is from 1 to n − 1 of secp256k1; text that is not a key p
 one time in about 4 billion. A finding holds the format and the location, never a character of
 the key, and the detector wipes the bytes it decodes and the digests of the checksum. The forms
 it does not read are G23 (§15.1).
+
+**Hex key detector (M2).** `warden-scan` finds private keys written as 64 hexadecimal digits, the
+form in which Ethereum wallets export a key and developers keep one in `.env` files, scripts and
+configuration. Sixty-four hexadecimal digits are as often a hash or a transaction ID, so a run is
+reported only under a label that names a private key: on its line (`PRIVATE_KEY=0x…`), on the last
+line above it that holds a letter (`Private key:` over the key), along a list of keys with no
+letter between them, or in a table column whose header names one, as in a CSV export of wallets. A
+label names a private key when its last `key` or `seed` follows `private`, `priv`, `secret` or
+`signing`, or `private` or `secret` then `spend` or `view` as Monero names its keys, with at most
+12 letters after it. Placeholders (fewer than 10 of the 16 digit values, or a pattern of 32 digits
+or fewer repeated) and values outside 1 to n − 1 of secp256k1 are not reported. A finding holds
+the location only, and the detector wipes the 32 bytes it decodes for the range check. The forms
+it does not read are G24 (§15.1).
 
 ### T15. App tampering
 
@@ -2402,6 +2415,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | G21 | An administrator who puts back an older sealed file while the broker is stopped is not detected | §4.7 |
 | G22 | BIP-39 phrases the detector does not read: words cut to their first four letters, Chinese written without separators, full-width letters, French and Spanish words without their accents, more than two list words directly next to the phrase, unnumbered phrases laid out column by column, and phrases split by a blank line unless numbered. Electrum and Monero seeds need their own detectors; SLIP-39 shares are not covered | T14 |
 | G23 | Private keys the Base58Check detector does not read: keys broken over lines or into groups of characters, keys that touch another ASCII letter or digit, WIF keys of coins whose version is below `0x80`, and the mini private keys of physical coins. Keys written in Base58 without a checksum, such as Solana secret keys, which have the length of a Solana transaction signature, need their own detector | T14 |
+| G24 | Private keys the hex detector does not read: keys under no label, or under a label in other words or another language (`pk`, `sk`, `PKEY`, a bare `key`, `accounts`, `from_key`, `ethers.Wallet(`, `clave privada`); labels with more than 12 letters after their noun, or two lines above the key with another line of letters between; keys broken over lines or into byte groups, as `openssl ec -text` prints them; keys that touch another ASCII letter or digit; table fields after a separator inside quotes; and 64-byte Ed25519 secret keys | T14 |
 
 ### 15.2 False-positive risks
 
@@ -2437,6 +2451,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | R28 | Legitimate internationalised domains | Only lookalikes of the protected-domain list, computed with Unicode confusable skeletons |
 | M2 BIP-39 | Exactly 12 to 26 words of one wordlist, on a line, one per line or numbered, that are not a phrase: the checksum passes by chance one time in 16 (12 words) to 256 (24 words) | Words in list order, repetitive sequences and runs of 27 or more list words are not reported. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the only findings are the real phrases of the BIP-39 test vectors |
 | M2 Base58Check | Tezos hashes whose prefix starts at `0x80` or above (`Lo`, `Lr` and `bm`) read as compressed WIF keys when their last byte is `0x01`: one in 256 of them | WIF versions below `0x80` are not read, which keeps out the other Tezos hashes and most Base58Check formats of the same length; any other text passes the checksum one time in about 4 billion. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the only findings are the keys of the official test vectors |
+| M2 hex keys | A 64-digit value under a label that names a private key but holds something else: a hash labeled as a private key's (`privateKeyHash`), or a hash under a line that ends with `private key`. The development keys of Hardhat, Anvil and Ganache are reported: they are real keys, which anyone can use | The label must end with the noun, at most 12 letters before the key; placeholders and values out of range are not reported. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports none of 25,273 runs of 64 hexadecimal digits; in three public Ethereum tooling repositories (77 MB) it reports 42 of 3,960 runs, every one a development or test private key |
 
 ### 15.3 Proposed rule additions (not part of this package unless approved)
 

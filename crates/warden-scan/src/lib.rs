@@ -2,10 +2,10 @@
 //! they can be moved into the vault and then rotated, or the funds they guard moved
 //! (`THREAT_MODEL.md` T13, T14, T19, T20 and T27).
 //!
-//! This crate holds the BIP-39 recovery phrase detector ([`bip39`]), the detector of private keys
-//! written in Base58Check ([`base58`]), and the [`Location`] a finding reports. The other
-//! detectors, the file walker with the D1 boundary and the reports follow as Phase 1 continues
-//! (`THREAT_MODEL.md` §4.3).
+//! This crate holds the BIP-39 recovery phrase detector ([`bip39`]), the detectors of private keys
+//! written in Base58Check ([`base58`]) and in hexadecimal under a label ([`hex`]), and the
+//! [`Location`] a finding reports. The other detectors, the file walker with the D1 boundary and
+//! the reports follow as Phase 1 continues (`THREAT_MODEL.md` §4.3).
 //!
 //! A detector reads text it is handed and reports where a secret is, never what it is: a finding
 //! holds a location and a kind, and no part of the secret (principle 1 and 4). Buffers a detector
@@ -15,6 +15,7 @@
 
 pub mod base58;
 pub mod bip39;
+pub mod hex;
 mod location;
 mod secp256k1;
 
