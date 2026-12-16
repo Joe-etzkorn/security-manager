@@ -1,6 +1,7 @@
-//! The characters of a text as a reader of a string sees them. A key kept in a string has its line
-//! breaks escaped, and the detectors that read such keys read the characters the escapes stand
-//! for.
+//! The characters of a text as a reader of a string sees them, or as they are. A key kept in a
+//! string has its line breaks escaped, and the detectors that read such keys read the characters
+//! the escapes stand for ([`units`]). A detector that can tell a key file from a string reads the
+//! characters of a file as they are, its backslashes its own ([`plain`]).
 
 #[cfg(test)]
 mod tests;
@@ -19,13 +20,15 @@ pub(crate) struct Unit {
     pub(crate) at: usize,
 }
 
-/// The units of a text, from [`units`].
+/// The units of a text, from [`units`] or [`plain`].
 #[derive(Clone)]
 pub(crate) struct Units<'t> {
     /// The text.
     text: &'t str,
     /// Byte offset of the next unit.
     offset: usize,
+    /// Whether escapes are resolved: `false` for the characters as they are.
+    escapes: bool,
 }
 
 /// The units of `text` from byte `offset`, a character boundary.
@@ -40,7 +43,22 @@ pub(crate) struct Units<'t> {
 /// JSON string holds it (`\\n`), reads as one quoted once. Any other escape gives `\`, which no
 /// key holds.
 pub(crate) const fn units(text: &str, offset: usize) -> Units<'_> {
-    Units { text, offset }
+    Units {
+        text,
+        offset,
+        escapes: true,
+    }
+}
+
+/// The characters of `text` from byte `offset`, a character boundary, each a unit as it is: the
+/// units of a key file that is not kept in a string, whose backslashes are its own, as in a
+/// Windows path.
+pub(crate) const fn plain(text: &str, offset: usize) -> Units<'_> {
+    Units {
+        text,
+        offset,
+        escapes: false,
+    }
 }
 
 impl Iterator for Units<'_> {
@@ -50,7 +68,7 @@ impl Iterator for Units<'_> {
         let rest = self.text.get(self.offset..)?;
         let c = rest.chars().next()?;
         let at = self.offset;
-        if c != '\\' {
+        if c != '\\' || !self.escapes {
             self.offset += c.len_utf8();
             return Some(Unit { char: c, at });
         }

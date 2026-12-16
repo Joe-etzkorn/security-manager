@@ -2,39 +2,8 @@
 //! SEC 1, OpenSSL's DSA format and OpenSSH's format, as their tools write them, filled with bytes
 //! made from a label, in blocks wrapped as files and strings hold them. No such key is anyone's.
 
-use sha2::{Digest as _, Sha256};
-
 use super::Format;
-
-/// The base64 alphabet.
-const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// `bytes` in base64, with padding.
-pub(super) fn base64(bytes: &[u8]) -> String {
-    let mut text = String::new();
-    for chunk in bytes.chunks(3) {
-        let mut group = [0_u8; 3];
-        group[..chunk.len()].copy_from_slice(chunk);
-        let bits = (u32::from(group[0]) << 16) | (u32::from(group[1]) << 8) | u32::from(group[2]);
-        for index in 0..4 {
-            if index <= chunk.len() {
-                let sextet = (bits >> (18 - 6 * index)) & 63;
-                text.push(char::from(ALPHABET[sextet as usize]));
-            } else {
-                text.push('=');
-            }
-        }
-    }
-    text
-}
-
-/// `len` bytes made from `label`: SHA-256 digests of the label and a counter, end to end.
-pub(super) fn filler(label: &str, len: usize) -> Vec<u8> {
-    (0_u32..)
-        .flat_map(|counter| Sha256::digest(format!("warden-scan test pem {label} {counter}")))
-        .take(len)
-        .collect()
-}
+use crate::testing::{base64, filler, ssh_string};
 
 /// A DER element: `tag`, the length of `content` in its shortest form, and `content`.
 pub(super) fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
@@ -359,13 +328,6 @@ fn pkcs1(label: &str) -> Vec<u8> {
             integer(&format!("{label} qi"), 128),
         ]),
     )
-}
-
-/// An SSH string: a big-endian 32-bit length, then `bytes`.
-pub(super) fn ssh_string(bytes: &[u8]) -> Vec<u8> {
-    let mut string = u32::try_from(bytes.len()).unwrap().to_be_bytes().to_vec();
-    string.extend_from_slice(bytes);
-    string
 }
 
 /// `bytes` padded as OpenSSH pads a private part, with 1, 2, 3 and so on, to a multiple of `block`.

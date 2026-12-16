@@ -50,9 +50,10 @@
 //! of a line; blocks base64-encoded as a whole, as the `client-key-data` of a kubeconfig file holds
 //! a key; encrypted keys of the traditional format whose lines were joined, which loses the empty
 //! line that ends their headers; and keys in other formats: PGP private key blocks, the SSH2 format
-//! of ssh.com, PuTTY's `.ppk` files, and binary files such as PKCS #12 (`.pfx`, `.p12`). Truncated
-//! blocks are not keys, and are not reported. Test keys that projects publish in their sources are
-//! reported like any key, since anyone can use them (`THREAT_MODEL.md` §15.2).
+//! of ssh.com and binary files such as PKCS #12 (`.pfx`, `.p12`). PuTTY's key files have their own
+//! detector, [`crate::ppk`]. Truncated blocks are not keys, and are not reported. Test keys that
+//! projects publish in their sources are reported like any key, since anyone can use them
+//! (`THREAT_MODEL.md` §15.2).
 //!
 //! # Memory
 //!

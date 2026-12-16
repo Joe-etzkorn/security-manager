@@ -1,4 +1,4 @@
-//! The units of a text with its escapes resolved.
+//! The units of a text, with its escapes resolved and as it is.
 
 use super::*;
 
@@ -50,4 +50,15 @@ fn units_start_where_they_are_asked() {
     let text = "ab\\ncd";
     let from: Vec<(char, usize)> = units(text, 2).map(|unit| (unit.char, unit.at)).collect();
     assert_eq!(from, [('\n', 2), ('c', 4), ('d', 5)]);
+}
+
+#[test]
+fn plain_units_are_the_characters_as_they_are() {
+    let text = "C:\\new\\u0041\\\\n é\\";
+    let read: Vec<(char, usize)> = plain(text, 0).map(|unit| (unit.char, unit.at)).collect();
+    let expected: Vec<(char, usize)> = text.char_indices().map(|(at, c)| (c, at)).collect();
+    assert_eq!(read, expected);
+    assert_eq!(read.iter().filter(|&&(c, _)| c == '\\').count(), 5);
+    let from: Vec<(char, usize)> = plain("aé\\n", 1).map(|unit| (unit.char, unit.at)).collect();
+    assert_eq!(from, [('é', 1), ('\\', 3), ('n', 4)]);
 }

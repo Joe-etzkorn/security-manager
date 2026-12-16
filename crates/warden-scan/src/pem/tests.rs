@@ -7,9 +7,10 @@
 
 use proptest::prelude::*;
 
-use super::testing::{KINDS, Kind, Made, base64, filler, ssh_string, tlv};
+use super::testing::{KINDS, Kind, Made, tlv};
 use super::*;
 use crate::location::Position;
+use crate::testing::{base64, filler, position_at, ssh_string};
 
 /// The keys `text` holds, as (format, encrypted, text of the block).
 fn found(text: &str) -> Vec<(Format, bool, &str)> {
@@ -697,18 +698,6 @@ fn a_finding_holds_no_character_of_the_key() {
             let window: String = window.iter().collect();
             assert!(!shown.contains(&window), "{kind:?}: {window}");
         }
-    }
-}
-
-/// The position of the character at byte `offset` of `text`, counted without [`Positions`].
-fn position_at(text: &str, offset: usize) -> Position {
-    let before = &text[..offset];
-    // A carriage return and a line feed together are one break.
-    let breaks = before.matches(['\r', '\n']).count() - before.matches("\r\n").count();
-    let line_start = before.rfind(['\r', '\n']).map_or(0, |at| at + 1);
-    Position {
-        line: 1 + breaks,
-        column: 1 + before[line_start..].chars().count(),
     }
 }
 

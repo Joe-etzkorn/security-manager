@@ -802,7 +802,7 @@ notebooks, IDE, AI-tool and MCP configs, and shell and PSReadLine history.
 
 | | Control | Implemented by | Tests |
 |---|---|---|---|
-| Prevent | Scanner finds provider token formats, high-entropy strings with context, PEM and OpenSSH private keys (each finding says whether a passphrase encrypts the key), webhook URLs; redacted table, JSON and SARIF output; remediation "move to vault, then rotate" | M2 | UT-DET-tokens, UT-DET-entropy, UT-DET-pem, UT-DET-ssh, PT-DET-pem, UT-DET-webhook, UT-SCAN-redact |
+| Prevent | Scanner finds provider token formats, high-entropy strings with context, PEM, OpenSSH and PuTTY private keys (each finding says whether a passphrase encrypts the key), webhook URLs; redacted table, JSON and SARIF output; remediation "move to vault, then rotate" | M2 | UT-DET-tokens, UT-DET-entropy, UT-DET-pem, UT-DET-ssh, PT-DET-pem, UT-DET-ppk, PT-DET-ppk, UT-DET-webhook, UT-SCAN-redact |
 | Prevent | Vault with per-secret metadata (service, scope, expiry, IP restriction, rotation URL, last rotated, present on this PC) and `warden run --env KEY=vault:name -- <cmd>` | M1 | UT-VLT-metadata, IT-VLT-run |
 | Detect | Non-owner reads of `.ssh`, cloud CLI and developer credential stores (R03 scope, §7.2) | R03, M6 | FX-R03, ST-R03 |
 | Detect | Honeyfiles (`.env`, decoy key files); exfiltration endpoints; read-then-exfiltrate chain | R04, R13, R14 | FX-R04, FX-R13, FX-R14, ST-R04, ST-R13, ST-R14 |
@@ -830,6 +830,27 @@ and the location, never a character of the key. During development, 99 key files
 `ssh-keygen` and Python's `cryptography` wrote in each of these formats, plain and encrypted with
 several ciphers, were all found with the right encryption. The forms it does not read are G25
 (§15.1).
+
+**PuTTY key detector (M2).** PuTTY, PuTTYgen, WinSCP and FileZilla keep SSH keys on Windows in
+PuTTY's key files (`.ppk`), and `warden-scan` finds the private keys they hold, in versions 2 and 3
+of the format, in key files and in strings that escape their line breaks. Each finding says the
+version and whether a passphrase encrypts the key. A key that is not encrypted serves anyone who
+copies it, and an encrypted key of version 2, which PuTTY 0.52 to 0.74 wrote, resists guessing
+poorly: its cipher key is two SHA-1 hashes of the passphrase, without salt or iterations, so a
+copier can try passphrases about as fast as SHA-1 runs. Saving the key again with PuTTYgen 0.75 or
+later moves it to version 3, whose cipher key comes from Argon2. The lines are read as PuTTY 0.81
+reads them, with some leniency (indented lines, blanks at the end of a line or after a header's
+colon), and the public key must name the algorithm of the first line, which templates, prose and
+truncated examples do not do. A file whose first line ends with an escaped line break is read with
+the escapes of strings resolved, and any other as it is, so that the backslashes of a comment that
+names a Windows path are its own. The detector decodes only the name of the algorithm at the start
+of the public key, and wipes it; it counts the characters of the private part without decoding any
+of them. A finding holds the version, the encryption and the location, never a character of the
+key. During development, 14 key files that PuTTYgen 0.81 wrote (Ed25519, Ed448, RSA, DSA, and ECDSA
+on three curves; plain and encrypted; in both versions) were all found with the right version and
+encryption, as files with each kind of line break, in JSON strings as PHP and .NET write them, in a
+JSON text within a JSON string and in YAML blocks, as were the four test keys of PuTTY's own test
+suite. The forms it does not read are G26 (§15.1).
 
 ### T14. Crypto wallet theft
 
@@ -2435,7 +2456,8 @@ jargon. The review is part of the rule's pull-request checklist.
 | G22 | BIP-39 phrases the detector does not read: words cut to their first four letters, Chinese written without separators, full-width letters, French and Spanish words without their accents, more than two list words directly next to the phrase, unnumbered phrases laid out column by column, and phrases split by a blank line unless numbered. Electrum and Monero seeds need their own detectors; SLIP-39 shares are not covered | T14 |
 | G23 | Private keys the Base58Check detector does not read: keys broken over lines or into groups of characters, keys that touch another ASCII letter or digit, WIF keys of coins whose version is below `0x80`, and the mini private keys of physical coins. Keys written in Base58 without a checksum, such as Solana secret keys, which have the length of a Solana transaction signature, need their own detector | T14 |
 | G24 | Private keys the hex detector does not read: keys under no label, or under a label in other words or another language (`pk`, `sk`, `PKEY`, a bare `key`, `accounts`, `from_key`, `ethers.Wallet(`, `clave privada`); labels with more than 12 letters after their noun, or two lines above the key with another line of letters between; keys broken over lines or into byte groups, as `openssl ec -text` prints them; keys that touch another ASCII letter or digit; table fields after a separator inside quotes; and 64-byte Ed25519 secret keys | T14 |
-| G25 | Private keys the PEM detector does not read: blocks whose lines carry a prefix, such as a comment's `#`, `//` or `*` or a quote's `>`; blocks cut into the pieces of a string concatenation in code, or whose line breaks are written another way, such as `&#10;` in XML or a `\` at the end of a line; blocks base64-encoded as a whole, as the `client-key-data` of a kubeconfig file holds them; encrypted keys of the traditional format whose lines were joined, which loses the empty line that ends their headers; and keys in other formats: PGP private key blocks, the SSH2 format of ssh.com, PuTTY `.ppk` files, and binary files such as PKCS #12 (`.pfx`, `.p12`) | T13 |
+| G25 | Private keys the PEM detector does not read: blocks whose lines carry a prefix, such as a comment's `#`, `//` or `*` or a quote's `>`; blocks cut into the pieces of a string concatenation in code, or whose line breaks are written another way, such as `&#10;` in XML or a `\` at the end of a line; blocks base64-encoded as a whole, as the `client-key-data` of a kubeconfig file holds them; encrypted keys of the traditional format whose lines were joined, which loses the empty line that ends their headers; and keys in other formats: PGP private key blocks, the SSH2 format of ssh.com, and binary files such as PKCS #12 (`.pfx`, `.p12`). PuTTY's `.ppk` files have their own detector (G26) | T13 |
+| G26 | Private keys the PuTTY detector does not read: key files whose lines were joined or carry a prefix, such as a comment's `#`; files of version 1, which no released PuTTY wrote; files kept in a string whose comment holds a backslash that reads as an escaped line break, as in `C:\new`; counts and Argon2 parameters written with a sign, which PuTTY reads and no writer writes; and SSH-1 keys, whose files are binary | T13 |
 
 ### 15.2 False-positive risks
 
@@ -2473,6 +2495,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | M2 Base58Check | Tezos hashes whose prefix starts at `0x80` or above (`Lo`, `Lr` and `bm`) read as compressed WIF keys when their last byte is `0x01`: one in 256 of them | WIF versions below `0x80` are not read, which keeps out the other Tezos hashes and most Base58Check formats of the same length; any other text passes the checksum one time in about 4 billion. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the only findings are the keys of the official test vectors |
 | M2 hex keys | A 64-digit value under a label that names a private key but holds something else: a hash labeled as a private key's (`privateKeyHash`), or a hash under a line that ends with `private key`. The development keys of Hardhat, Anvil and Ganache are reported: they are real keys, which anyone can use | The label must end with the noun, at most 12 letters before the key; placeholders and values out of range are not reported. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports none of 25,273 runs of 64 hexadecimal digits; in three public Ethereum tooling repositories (77 MB) it reports 42 of 3,960 runs, every one a development or test private key |
 | M2 PEM and OpenSSH keys | The test keys that projects publish in their sources and documentation are reported: they are real keys, which anyone can use. An encrypted key of the traditional format is ciphertext, checked by its length alone, so a truncated one is still reported when its bytes are a multiple of 8, one time in 8 | Every other block must have the layout of its format, which truncated examples and placeholders do not have. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports 15 blocks, every one a test key in the test sources of a cryptography library; of the 54 begin boundaries of a private key it does not report, 24 are in this repository's own tests and documentation and the others an empty block, regular expressions, a constant, and test keys in the forms of G25 |
+| M2 PuTTY keys | The test keys that projects publish in their sources are reported: they are real keys, which anyone can use | The public key must name the algorithm of the first line, and every line must be as PuTTY reads it, which templates, prose and truncated examples are not. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports no key, and the 30 first lines of a key file there are all in this repository's own detector sources and tests; in PuTTY 0.81's source (9.7 MB) it reports the four test keys of PuTTY's test suite and none of the 17 other first lines, which are in the documentation of the format and in code |
 
 ### 15.3 Proposed rule additions (not part of this package unless approved)
 
