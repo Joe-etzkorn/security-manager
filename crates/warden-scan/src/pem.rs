@@ -71,8 +71,10 @@ mod tests;
 
 use core::iter::Peekable;
 
+use crate::base64::Bytes;
 use crate::location::{Location, Positions};
-use body::{Body, Bytes, Units, is_space, units};
+use crate::units::{Units, is_space, units};
+use body::Body;
 
 /// The start of a block's begin boundary.
 const BEGIN: &str = "-----BEGIN ";

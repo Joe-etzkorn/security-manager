@@ -15,10 +15,12 @@
 #![forbid(unsafe_code)]
 
 pub mod base58;
+mod base64;
 pub mod bip39;
 pub mod hex;
 mod location;
 pub mod pem;
 mod secp256k1;
+mod units;
 
 pub use location::{Location, Position};
