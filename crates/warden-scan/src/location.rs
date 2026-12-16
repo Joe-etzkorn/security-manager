@@ -1,7 +1,10 @@
-//! Where a finding is in the text it was found in, and the lines of a text.
+//! Where a finding is in the text it was found in, the lines of a text, and the positions of byte
+//! offsets in it.
 
 #[cfg(test)]
 mod tests;
+
+use core::iter::Peekable;
 
 /// A character position in a text: line and column, both counted from 1.
 ///
@@ -82,5 +85,55 @@ impl<'a> Iterator for Lines<'a> {
         self.start += self.rest.len() - after.len();
         self.rest = after;
         Some(line)
+    }
+}
+
+/// The positions of byte offsets in a text, for a detector that finds secrets across lines. Each
+/// offset is counted from the one asked before it, so the offsets of a whole text, asked in
+/// increasing order, cost one reading of the text.
+pub(crate) struct Positions<'t> {
+    /// The lines after [`Self::line`].
+    lines: Peekable<Lines<'t>>,
+    /// The line of the last offset asked.
+    line: Line<'t>,
+    /// Bytes of that line counted so far.
+    counted: usize,
+    /// Columns those bytes take.
+    columns: usize,
+}
+
+impl<'t> Positions<'t> {
+    /// The positions of offsets in `text`.
+    pub(crate) fn new(text: &'t str) -> Self {
+        Self {
+            lines: lines(text).peekable(),
+            line: Line {
+                number: 1,
+                start: 0,
+                text: "",
+            },
+            counted: 0,
+            columns: 0,
+        }
+    }
+
+    /// The position of the character at byte `offset`: an offset on a character boundary, no
+    /// smaller than the one asked before. The line break of a line counts a column per byte.
+    pub(crate) fn of(&mut self, offset: usize) -> Position {
+        while let Some(line) = self.lines.next_if(|line| line.start <= offset) {
+            self.line = line;
+            self.counted = 0;
+            self.columns = 0;
+        }
+        let within = offset.saturating_sub(self.line.start);
+        let in_text = within.min(self.line.text.len());
+        if let Some(part) = self.line.text.get(self.counted..in_text) {
+            self.columns += part.chars().count();
+            self.counted = in_text;
+        }
+        Position {
+            line: self.line.number,
+            column: self.columns + 1 + (within - in_text),
+        }
     }
 }

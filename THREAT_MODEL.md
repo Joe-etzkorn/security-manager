@@ -802,7 +802,7 @@ notebooks, IDE, AI-tool and MCP configs, and shell and PSReadLine history.
 
 | | Control | Implemented by | Tests |
 |---|---|---|---|
-| Prevent | Scanner finds provider token formats, high-entropy strings with context, PEM and unencrypted OpenSSH keys, webhook URLs; redacted table, JSON and SARIF output; remediation "move to vault, then rotate" | M2 | UT-DET-tokens, UT-DET-entropy, UT-DET-pem, UT-DET-ssh, UT-DET-webhook, UT-SCAN-redact |
+| Prevent | Scanner finds provider token formats, high-entropy strings with context, PEM and OpenSSH private keys (each finding says whether a passphrase encrypts the key), webhook URLs; redacted table, JSON and SARIF output; remediation "move to vault, then rotate" | M2 | UT-DET-tokens, UT-DET-entropy, UT-DET-pem, UT-DET-ssh, PT-DET-pem, UT-DET-webhook, UT-SCAN-redact |
 | Prevent | Vault with per-secret metadata (service, scope, expiry, IP restriction, rotation URL, last rotated, present on this PC) and `warden run --env KEY=vault:name -- <cmd>` | M1 | UT-VLT-metadata, IT-VLT-run |
 | Detect | Non-owner reads of `.ssh`, cloud CLI and developer credential stores (R03 scope, §7.2) | R03, M6 | FX-R03, ST-R03 |
 | Detect | Honeyfiles (`.env`, decoy key files); exfiltration endpoints; read-then-exfiltrate chain | R04, R13, R14 | FX-R04, FX-R13, FX-R14, ST-R04, ST-R13, ST-R14 |
@@ -811,6 +811,25 @@ notebooks, IDE, AI-tool and MCP configs, and shell and PSReadLine history.
 
 **Residual risk: Medium.** Some tools need credentials on disk (kubeconfig, gcloud's
 credential store); `warden run` helps only for tools that read environment variables.
+
+**PEM and OpenSSH key detector (M2).** `warden-scan` finds the private keys that OpenSSL, OpenSSH
+and most libraries write as PEM blocks: PKCS #8 (`PRIVATE KEY` and `ENCRYPTED PRIVATE KEY`),
+OpenSSL's traditional RSA, EC and DSA formats, and OpenSSH's own format, in which `ssh-keygen`
+writes keys by default. It reads them in key files and in the strings of configuration and
+credential files that escape their line breaks: the `private_key` of a Google Cloud service account
+key, `.env` values, YAML and Terraform state. Each finding says whether a passphrase encrypts the
+key, as the label, the traditional format's `Proc-Type: 4,ENCRYPTED` header or the cipher named in
+OpenSSH's format tells: a key that is not encrypted, such as a passphrase-less SSH key, serves
+anyone who copies it. A block is reported only when its bytes have the layout of its format, one DER
+sequence that fills them and opens with a version or an algorithm, or OpenSSH's magic and parts
+filling them, which truncated examples and placeholders do not have; an encrypted key of the
+traditional format is ciphertext and must be a multiple of 8 bytes long. The detector decodes only
+the groups of bytes that hold the fields it checks, passes over the others without decoding them,
+the private part above all, and wipes what it decodes. A finding holds the format, the encryption
+and the location, never a character of the key. During development, 99 key files that `openssl`,
+`ssh-keygen` and Python's `cryptography` wrote in each of these formats, plain and encrypted with
+several ciphers, were all found with the right encryption. The forms it does not read are G25
+(§15.1).
 
 ### T14. Crypto wallet theft
 
@@ -2366,11 +2385,11 @@ fail and not applicable; collectors are tested by replaying fixtures.
 
 ### 14.4 Fixture hygiene
 
-Fixtures hold only fake or public material: the official BIP-39 test vectors, the key test
-vectors of Bitcoin Core and BIP-38, provider-documented example tokens, and token-shaped strings
-generated at test time. Honeyfile content uses invalid checksums. `DT-fixtures` runs Warden's
-own detectors over the repository and fails the build on any realistic secret outside generated
-test data.
+Fixtures hold only fake or public material: the official BIP-39 test vectors, the key test vectors
+of Bitcoin Core and BIP-38, provider-documented example tokens, and token-shaped strings and key
+files generated at test time. Honeyfile content uses invalid checksums. `DT-fixtures` runs Warden's
+own detectors over the repository and fails the build on any realistic secret outside generated test
+data.
 
 ### 14.5 Principle-1 guard
 
@@ -2416,6 +2435,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | G22 | BIP-39 phrases the detector does not read: words cut to their first four letters, Chinese written without separators, full-width letters, French and Spanish words without their accents, more than two list words directly next to the phrase, unnumbered phrases laid out column by column, and phrases split by a blank line unless numbered. Electrum and Monero seeds need their own detectors; SLIP-39 shares are not covered | T14 |
 | G23 | Private keys the Base58Check detector does not read: keys broken over lines or into groups of characters, keys that touch another ASCII letter or digit, WIF keys of coins whose version is below `0x80`, and the mini private keys of physical coins. Keys written in Base58 without a checksum, such as Solana secret keys, which have the length of a Solana transaction signature, need their own detector | T14 |
 | G24 | Private keys the hex detector does not read: keys under no label, or under a label in other words or another language (`pk`, `sk`, `PKEY`, a bare `key`, `accounts`, `from_key`, `ethers.Wallet(`, `clave privada`); labels with more than 12 letters after their noun, or two lines above the key with another line of letters between; keys broken over lines or into byte groups, as `openssl ec -text` prints them; keys that touch another ASCII letter or digit; table fields after a separator inside quotes; and 64-byte Ed25519 secret keys | T14 |
+| G25 | Private keys the PEM detector does not read: blocks whose lines carry a prefix, such as a comment's `#`, `//` or `*` or a quote's `>`; blocks cut into the pieces of a string concatenation in code, or whose line breaks are written another way, such as `&#10;` in XML or a `\` at the end of a line; blocks base64-encoded as a whole, as the `client-key-data` of a kubeconfig file holds them; encrypted keys of the traditional format whose lines were joined, which loses the empty line that ends their headers; and keys in other formats: PGP private key blocks, the SSH2 format of ssh.com, PuTTY `.ppk` files, and binary files such as PKCS #12 (`.pfx`, `.p12`) | T13 |
 
 ### 15.2 False-positive risks
 
@@ -2452,6 +2472,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | M2 BIP-39 | Exactly 12 to 26 words of one wordlist, on a line, one per line or numbered, that are not a phrase: the checksum passes by chance one time in 16 (12 words) to 256 (24 words) | Words in list order, repetitive sequences and runs of 27 or more list words are not reported. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the only findings are the real phrases of the BIP-39 test vectors |
 | M2 Base58Check | Tezos hashes whose prefix starts at `0x80` or above (`Lo`, `Lr` and `bm`) read as compressed WIF keys when their last byte is `0x01`: one in 256 of them | WIF versions below `0x80` are not read, which keeps out the other Tezos hashes and most Base58Check formats of the same length; any other text passes the checksum one time in about 4 billion. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the only findings are the keys of the official test vectors |
 | M2 hex keys | A 64-digit value under a label that names a private key but holds something else: a hash labeled as a private key's (`privateKeyHash`), or a hash under a line that ends with `private key`. The development keys of Hardhat, Anvil and Ganache are reported: they are real keys, which anyone can use | The label must end with the noun, at most 12 letters before the key; placeholders and values out of range are not reported. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports none of 25,273 runs of 64 hexadecimal digits; in three public Ethereum tooling repositories (77 MB) it reports 42 of 3,960 runs, every one a development or test private key |
+| M2 PEM and OpenSSH keys | The test keys that projects publish in their sources and documentation are reported: they are real keys, which anyone can use. An encrypted key of the traditional format is ciphertext, checked by its length alone, so a truncated one is still reported when its bytes are a multiple of 8, one time in 8 | Every other block must have the layout of its format, which truncated examples and placeholders do not have. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports 15 blocks, every one a test key in the test sources of a cryptography library; of the 54 begin boundaries of a private key it does not report, 24 are in this repository's own tests and documentation and the others an empty block, regular expressions, a constant, and test keys in the forms of G25 |
 
 ### 15.3 Proposed rule additions (not part of this package unless approved)
 
