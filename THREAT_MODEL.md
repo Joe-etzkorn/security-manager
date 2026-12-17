@@ -803,7 +803,7 @@ notebooks, IDE, AI-tool and MCP configs, and shell and PSReadLine history.
 
 | | Control | Implemented by | Tests |
 |---|---|---|---|
-| Prevent | Scanner finds provider token formats, high-entropy strings with context, PEM, OpenSSH and PuTTY private keys (each finding says whether a passphrase encrypts the key), webhook URLs; redacted table, JSON and SARIF output; remediation "move to vault, then rotate" | M2 | UT-DET-tokens, PT-DET-tokens, UT-DET-entropy, UT-DET-pem, UT-DET-ssh, PT-DET-pem, UT-DET-ppk, PT-DET-ppk, UT-DET-webhook, UT-SCAN-redact |
+| Prevent | Scanner finds provider token formats, high-entropy strings with context, PEM, OpenSSH and PuTTY private keys (each finding says whether a passphrase encrypts the key), webhook URLs; redacted table, JSON and SARIF output; remediation "move to vault, then rotate" | M2 | UT-DET-tokens, PT-DET-tokens, UT-DET-entropy, UT-DET-pem, UT-DET-ssh, PT-DET-pem, UT-DET-ppk, PT-DET-ppk, UT-DET-webhook, PT-DET-webhook, UT-SCAN-redact |
 | Prevent | Vault with per-secret metadata (service, scope, expiry, IP restriction, rotation URL, last rotated, present on this PC) and `warden run --env KEY=vault:name -- <cmd>` | M1 | UT-VLT-metadata, IT-VLT-run |
 | Detect | Non-owner reads of `.ssh`, cloud CLI and developer credential stores (R03 scope, §7.2) | R03, M6 | FX-R03, ST-R03 |
 | Detect | Honeyfiles (`.env`, decoy key files); exfiltration endpoints; read-then-exfiltrate chain | R04, R13, R14 | FX-R04, FX-R13, FX-R14, ST-R04, ST-R13, ST-R14 |
@@ -877,6 +877,29 @@ scanners' own tests expect them to pass over, samples outside the provider's for
 key IDs with a `9`, its SendGrid keys, its Telegram tokens and its GitHub installation token, which
 holds neither an app ID nor a JSON Web Token, and a routable GitLab token whose checksum does not
 match), and kinds the detector does not list. The forms it does not read are G27 (§15.1).
+
+**Webhook URL detector (M2).** A Discord or Slack webhook URL carries its secret: whoever holds the
+URL posts to its channel as the webhook, with no other credential, and stealers send what they take
+to Discord webhooks (T24). People keep these URLs in bot code, scripts, CI configuration and `.env`
+files, and `warden-scan` finds three kinds of them: Discord's webhooks, on `discord.com` or its
+former domain `discordapp.com`, also under the subdomains of Discord's test builds and with a
+version of the API in the path; Slack's incoming webhooks; and the webhooks of Slack's Workflow
+Builder. A URL is reported where `https://` or `http://` starts the address and path its provider
+documents, followed by IDs and a secret of the lengths that the parsers of the libraries discord.py
+and discord.js read for Discord; for Slack, the IDs are at least as long as in Slack's own example
+and the other parts have the lengths TruffleHog reads. A Discord token is read as base64url, as
+discord.js reads it, because the example of Discord's own documentation holds a `_`, which
+TruffleHog's pattern leaves out. The secret must stand apart from what follows it and pass the
+placeholder tests of the token detector, which keep out the `XXXX…` of Slack's documentation. A
+finding holds the kind and the location, never a character of the URL. During development, URLs made
+at test time in every form were found with their kind and place. The detector found 7 of the 9 whole
+sample URLs in the tests of gitleaks and TruffleHog, passing over two whose Slack hook ID is shorter
+than those of Slack's own example. In the sources and documentation of discord.py, discord.js,
+Discord's API documentation, Slack's SDKs for Python and Node.js, Slack's GitHub Action and Apprise
+(58 MB), it reported the 2 example URLs of Discord's OAuth2 documentation and Slack's GitHub Action
+documentation, and none of the 129 other places that name an address it reads: API routes and their
+templates, format strings, placeholders, and redacted or shortened examples. The forms it does not
+read are G28 (§15.1).
 
 ### T14. Crypto wallet theft
 
@@ -1188,7 +1211,7 @@ or logs.
 
 | | Control | Implemented by | Tests |
 |---|---|---|---|
-| Prevent | Scanner over repositories, optionally including git history; `warden scan --staged` for a user-installed pre-commit hook; screenshots with OCR (opt-in) | M2 | UT-DET-tokens, UT-SCAN-githistory, IT-OCR |
+| Prevent | Scanner over repositories, optionally including git history; `warden scan --staged` for a user-installed pre-commit hook; screenshots with OCR (opt-in) | M2 | UT-DET-tokens, UT-DET-webhook, UT-SCAN-githistory, IT-OCR |
 | Prevent | Secrets kept in the vault and injected with `warden run`; Warden's own output redacted, and its panic reports carry no payload | M1 | IT-VLT-run, UT-CORE-redact, UT-CORE-log, PT-CORE-log, UT-CORE-panic |
 | Prevent | GitHub secret scanning and push protection (Guide) | M4 | UT-ACC-checklist |
 | Detect | A secret found in a commit that a remote-tracking branch contains is marked "assume public" and raised to Critical; GitHub secret scanning alerts on the user's own repositories (Guide) | M2, M4 | UT-SCAN-githistory, UT-ACC-checklist |
@@ -2485,6 +2508,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | G25 | Private keys the PEM detector does not read: blocks whose lines carry a prefix, such as a comment's `#`, `//` or `*` or a quote's `>`; blocks cut into the pieces of a string concatenation in code, or whose line breaks are written another way, such as `&#10;` in XML or a `\` at the end of a line; blocks base64-encoded as a whole, as the `client-key-data` of a kubeconfig file holds them; encrypted keys of the traditional format whose lines were joined, which loses the empty line that ends their headers; and keys in other formats: PGP private key blocks, the SSH2 format of ssh.com, and binary files such as PKCS #12 (`.pfx`, `.p12`). PuTTY's `.ppk` files have their own detector (G26) | T13 |
 | G26 | Private keys the PuTTY detector does not read: key files whose lines were joined or carry a prefix, such as a comment's `#`; files of version 1, which no released PuTTY wrote; files kept in a string whose comment holds a backslash that reads as an escaped line break, as in `C:\new`; counts and Argon2 parameters written with a sign, which PuTTY reads and no writer writes; and SSH-1 keys, whose files are binary | T13 |
 | G27 | Tokens the provider token detector does not read: tokens without a prefix of their own other than Discord's and Telegram's, such as AWS secret access keys, Azure keys and the API keys of most exchanges; prefixes an administrator chooses, as GitLab allows on its own servers; providers and forms the detector does not list, among them Slack's retired `xoxa-`, `xoxr-` and `xoxs-` tokens, whose forms the sources do not agree on, and GitLab's `gljsrt-` and `glwt-` tokens, whose forms GitLab does not document; GitHub's stateless installation tokens if their form differs from the `ghs_APPID_JWT` of GitHub's documentation, read as a numeric app ID and a JSON Web Token, which no published token was at hand to confirm; tokens broken over lines or into groups, or that touch an ASCII letter or digit, `_` or `-`, the end of an escape such as `\uXXXX` or `%3D` included; and a real token whose random part fails the placeholder tests, less than once in a million | T13, T27 |
+| G28 | Webhook URLs the webhook detector does not read: those of other services, Microsoft Teams' and Google Chat's among them (the token detector finds the Google API key that a Google Chat webhook URL holds); the webhooks of Slack's workflow triggers (`hooks.slack.com/triggers/`), whose form Slack shows only in an example and gitleaks alone reads; Slack IDs shorter than the 8 characters after the letter of Slack's own example, as in two samples of gitleaks and TruffleHog; URLs without a scheme, with capitals in the scheme or the address, with their slashes escaped (`\/`) or percent-encoded, or broken over lines; URLs whose scheme touches an ASCII letter or digit, `_` or `-`, the end of an escape such as `\uXXXX` included; and a real secret that fails the placeholder tests, less than once in a million | T13, T27 |
 
 ### 15.2 False-positive risks
 
@@ -2524,6 +2548,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | M2 PEM and OpenSSH keys | The test keys that projects publish in their sources and documentation are reported: they are real keys, which anyone can use. An encrypted key of the traditional format is ciphertext, checked by its length alone, so a truncated one is still reported when its bytes are a multiple of 8, one time in 8 | Every other block must have the layout of its format, which truncated examples and placeholders do not have. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports 15 blocks, every one a test key in the test sources of a cryptography library; of the 54 begin boundaries of a private key it does not report, 24 are in this repository's own tests and documentation and the others an empty block, regular expressions, a constant, and test keys in the forms of G25 |
 | M2 PuTTY keys | The test keys that projects publish in their sources are reported: they are real keys, which anyone can use | The public key must name the algorithm of the first line, and every line must be as PuTTY reads it, which templates, prose and truncated examples are not. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports no key, and the 30 first lines of a key file there are all in this repository's own detector sources and tests; in PuTTY 0.81's source (9.7 MB) it reports the four test keys of PuTTY's test suite and none of the 17 other first lines, which are in the documentation of the format and in code |
 | M2 provider tokens | The sample tokens that projects publish in their documentation and tests are reported, and so are the test keys that providers publish, such as Stripe's: a test key is a real key of a test account. Expired and revoked tokens are reported like live ones, because the detector works offline and asks no provider about a token | A token must have its provider's prefix, alphabet, length and parts, and a routable GitLab token its checksum; placeholders (`xxxx…`, `abcdef…`, `your_token_here`) and the `EXAMPLE` key IDs of AWS's documentation are not reported. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports no token, but outside this repository the corpus holds only 104 places where a known prefix starts a word (`sk-` 92, `pypi-` 10, `ASIA` 2); the samples of gitleaks and TruffleHog (T13) measure the other kinds |
+| M2 webhook URLs | The example URLs that projects publish in their documentation and tests are reported, and so are the URLs of webhooks since deleted, because the detector works offline and asks no provider about a URL | The scheme, address, path, IDs and secret must have their provider's form; placeholders (`XXXX…`, `{webhook.token}`, `your-webhook-token`) are not reported. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports no URL, but outside this repository the corpus names no address of a Discord or Slack webhook at all; in 58 MB of libraries and documentation for Discord's and Slack's webhooks (T13) it reports 2 of the 131 places that name one, both examples in documentation |
 
 ### 15.3 Proposed rule additions (not part of this package unless approved)
 

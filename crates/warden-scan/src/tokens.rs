@@ -46,7 +46,7 @@
 //! computes over a GitLab token is the one the token itself ends with.
 
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 #[cfg(test)]
 mod tests;
 
@@ -695,7 +695,7 @@ fn telegram(bytes: &[u8], at: usize) -> Option<usize> {
 /// Whether a token may start at byte `at` of `bytes`: at the start of the text, after a character
 /// that is not part of a word ([`is_word`]), or after an escape that stands for a line break or a
 /// tab.
-fn starts(bytes: &[u8], at: usize) -> bool {
+pub(crate) fn starts(bytes: &[u8], at: usize) -> bool {
     let Some(before) = at.checked_sub(1) else {
         return true;
     };
@@ -713,13 +713,13 @@ fn starts(bytes: &[u8], at: usize) -> bool {
 
 /// Whether a token that ends at byte `end` of `bytes` stands apart from what follows it: the text
 /// ends there, or a character that is not part of a word follows.
-fn ends(bytes: &[u8], end: usize) -> bool {
+pub(crate) fn ends(bytes: &[u8], end: usize) -> bool {
     !bytes.get(end).copied().is_some_and(is_word)
 }
 
 /// Whether `byte` is part of a word around a token: an ASCII letter or digit, `_` or `-`. These
 /// are also the characters of base64url.
-const fn is_word(byte: u8) -> bool {
+pub(crate) const fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
 }
 
@@ -734,7 +734,7 @@ const fn is_base36(byte: u8) -> bool {
 }
 
 /// How many bytes of `bytes` from `at` on are in `class`.
-fn run(bytes: &[u8], at: usize, class: impl Fn(u8) -> bool) -> usize {
+pub(crate) fn run(bytes: &[u8], at: usize, class: impl Fn(u8) -> bool) -> usize {
     bytes.get(at..).map_or(0, |rest| {
         rest.iter().take_while(|&&byte| class(byte)).count()
     })
@@ -742,7 +742,7 @@ fn run(bytes: &[u8], at: usize, class: impl Fn(u8) -> bool) -> usize {
 
 /// Whether `part`, the random part of a token, is a placeholder: its characters repeat or count up
 /// ([`patterned`]), or it is written in words ([`worded`]).
-fn placeholder(part: &[u8]) -> bool {
+pub(crate) fn placeholder(part: &[u8]) -> bool {
     patterned(part) || worded(part)
 }
 
