@@ -782,6 +782,7 @@ and game-launcher sessions.
 | | Control | Implemented by | Tests |
 |---|---|---|---|
 | Prevent | Telegram local passcode and two-step password, WhatsApp two-step PIN, Steam Guard, Discord and Slack session review | M4 | DT-urls, UT-ACC-checklist |
+| Prevent | Scanner finds Discord tokens and Telegram bot tokens kept in the user's own files (`.env`, bot code, notes), never in the apps' data directories, which D1 excludes; remediation: revoke and replace the token | M2 | UT-DET-tokens, PT-DET-tokens |
 | Detect | Process other than the signed owner app (D16) reads messenger session data | R03, M6 | FX-R03, ST-R03 |
 | Detect | Electron apps (Slack, Discord, wallets) started with `--inspect` or remote-debugging flags by an unexpected parent | R01 | FX-R01, ST-R01 |
 | Detect | Changes to `app.asar`, `discord_desktop_core` and other core modules without the signed updater; baseline diff | R21, M9 | FX-R21, ST-R21, UT-INT-asar |
@@ -802,7 +803,7 @@ notebooks, IDE, AI-tool and MCP configs, and shell and PSReadLine history.
 
 | | Control | Implemented by | Tests |
 |---|---|---|---|
-| Prevent | Scanner finds provider token formats, high-entropy strings with context, PEM, OpenSSH and PuTTY private keys (each finding says whether a passphrase encrypts the key), webhook URLs; redacted table, JSON and SARIF output; remediation "move to vault, then rotate" | M2 | UT-DET-tokens, UT-DET-entropy, UT-DET-pem, UT-DET-ssh, PT-DET-pem, UT-DET-ppk, PT-DET-ppk, UT-DET-webhook, UT-SCAN-redact |
+| Prevent | Scanner finds provider token formats, high-entropy strings with context, PEM, OpenSSH and PuTTY private keys (each finding says whether a passphrase encrypts the key), webhook URLs; redacted table, JSON and SARIF output; remediation "move to vault, then rotate" | M2 | UT-DET-tokens, PT-DET-tokens, UT-DET-entropy, UT-DET-pem, UT-DET-ssh, PT-DET-pem, UT-DET-ppk, PT-DET-ppk, UT-DET-webhook, UT-SCAN-redact |
 | Prevent | Vault with per-secret metadata (service, scope, expiry, IP restriction, rotation URL, last rotated, present on this PC) and `warden run --env KEY=vault:name -- <cmd>` | M1 | UT-VLT-metadata, IT-VLT-run |
 | Detect | Non-owner reads of `.ssh`, cloud CLI and developer credential stores (R03 scope, §7.2) | R03, M6 | FX-R03, ST-R03 |
 | Detect | Honeyfiles (`.env`, decoy key files); exfiltration endpoints; read-then-exfiltrate chain | R04, R13, R14 | FX-R04, FX-R13, FX-R14, ST-R04, ST-R13, ST-R14 |
@@ -851,6 +852,31 @@ on three curves; plain and encrypted; in both versions) were all found with the 
 encryption, as files with each kind of line break, in JSON strings as PHP and .NET write them, in a
 JSON text within a JSON string and in YAML blocks, as were the four test keys of PuTTY's own test
 suite. The forms it does not read are G26 (§15.1).
+
+**Provider token detector (M2).** Developers keep tokens and API keys in `.env` files,
+configuration, scripts, notebooks and shell history, and paste them into notes and chats.
+`warden-scan` finds 36 kinds of them, from GitHub, GitLab, npm, PyPI, Slack, Stripe, AWS (access key
+IDs), Google, OpenAI, Anthropic, Hugging Face, SendGrid, DigitalOcean, Discord and Telegram. A token
+is reported where its provider's prefix starts characters of the form the provider gives its tokens,
+their alphabet, length and parts, as the provider documents them or as gitleaks and TruffleHog, two
+open-source secret scanners, read them where they agree. Discord and Telegram tokens have no prefix
+and are read by their parts; the first part of a Discord token is the account's ID in base64, which
+the detector decodes to check that it is digits, then wipes. GitLab's routable tokens end with the
+CRC-32 of the characters before it, and one is reported only when the checksum matches. A token must
+stand apart from the characters around it, and its random part must look random: at least 6 distinct
+characters, fewer than half of its neighbouring characters counting up, and a digit or letters of
+both cases, which keeps out placeholders such as `xxxx…`, `abcdef…` and `your_token_here`; a random
+part fails these tests by chance less than once in a million. The example key IDs of AWS's
+documentation, which end in `EXAMPLE`, are not reported. The kind tells how long a token lives and
+where to revoke it: a classic GitHub token lives until it is revoked, an installation token for an
+hour. A finding holds the kind and the location, never a character of the token. During development,
+tokens made at test time in every form and with every prefix were found with their kind and place,
+and the detector found 125 of the sample tokens in the rules and tests of gitleaks and TruffleHog,
+of 15 kinds; the samples it passed over are placeholders and typed templates, samples that those
+scanners' own tests expect them to pass over, samples outside the provider's form (TruffleHog's AWS
+key IDs with a `9`, its SendGrid keys, its Telegram tokens and its GitHub installation token, which
+holds neither an app ID nor a JSON Web Token, and a routable GitLab token whose checksum does not
+match), and kinds the detector does not list. The forms it does not read are G27 (§15.1).
 
 ### T14. Crypto wallet theft
 
@@ -2458,6 +2484,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | G24 | Private keys the hex detector does not read: keys under no label, or under a label in other words or another language (`pk`, `sk`, `PKEY`, a bare `key`, `accounts`, `from_key`, `ethers.Wallet(`, `clave privada`); labels with more than 12 letters after their noun, or two lines above the key with another line of letters between; keys broken over lines or into byte groups, as `openssl ec -text` prints them; keys that touch another ASCII letter or digit; table fields after a separator inside quotes; and 64-byte Ed25519 secret keys | T14 |
 | G25 | Private keys the PEM detector does not read: blocks whose lines carry a prefix, such as a comment's `#`, `//` or `*` or a quote's `>`; blocks cut into the pieces of a string concatenation in code, or whose line breaks are written another way, such as `&#10;` in XML or a `\` at the end of a line; blocks base64-encoded as a whole, as the `client-key-data` of a kubeconfig file holds them; encrypted keys of the traditional format whose lines were joined, which loses the empty line that ends their headers; and keys in other formats: PGP private key blocks, the SSH2 format of ssh.com, and binary files such as PKCS #12 (`.pfx`, `.p12`). PuTTY's `.ppk` files have their own detector (G26) | T13 |
 | G26 | Private keys the PuTTY detector does not read: key files whose lines were joined or carry a prefix, such as a comment's `#`; files of version 1, which no released PuTTY wrote; files kept in a string whose comment holds a backslash that reads as an escaped line break, as in `C:\new`; counts and Argon2 parameters written with a sign, which PuTTY reads and no writer writes; and SSH-1 keys, whose files are binary | T13 |
+| G27 | Tokens the provider token detector does not read: tokens without a prefix of their own other than Discord's and Telegram's, such as AWS secret access keys, Azure keys and the API keys of most exchanges; prefixes an administrator chooses, as GitLab allows on its own servers; providers and forms the detector does not list, among them Slack's retired `xoxa-`, `xoxr-` and `xoxs-` tokens, whose forms the sources do not agree on, and GitLab's `gljsrt-` and `glwt-` tokens, whose forms GitLab does not document; GitHub's stateless installation tokens if their form differs from the `ghs_APPID_JWT` of GitHub's documentation, read as a numeric app ID and a JSON Web Token, which no published token was at hand to confirm; tokens broken over lines or into groups, or that touch an ASCII letter or digit, `_` or `-`, the end of an escape such as `\uXXXX` or `%3D` included; and a real token whose random part fails the placeholder tests, less than once in a million | T13, T27 |
 
 ### 15.2 False-positive risks
 
@@ -2496,6 +2523,7 @@ jargon. The review is part of the rule's pull-request checklist.
 | M2 hex keys | A 64-digit value under a label that names a private key but holds something else: a hash labeled as a private key's (`privateKeyHash`), or a hash under a line that ends with `private key`. The development keys of Hardhat, Anvil and Ganache are reported: they are real keys, which anyone can use | The label must end with the noun, at most 12 letters before the key; placeholders and values out of range are not reported. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports none of 25,273 runs of 64 hexadecimal digits; in three public Ethereum tooling repositories (77 MB) it reports 42 of 3,960 runs, every one a development or test private key |
 | M2 PEM and OpenSSH keys | The test keys that projects publish in their sources and documentation are reported: they are real keys, which anyone can use. An encrypted key of the traditional format is ciphertext, checked by its length alone, so a truncated one is still reported when its bytes are a multiple of 8, one time in 8 | Every other block must have the layout of its format, which truncated examples and placeholders do not have. Over 525 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports 15 blocks, every one a test key in the test sources of a cryptography library; of the 54 begin boundaries of a private key it does not report, 24 are in this repository's own tests and documentation and the others an empty block, regular expressions, a constant, and test keys in the forms of G25 |
 | M2 PuTTY keys | The test keys that projects publish in their sources are reported: they are real keys, which anyone can use | The public key must name the algorithm of the first line, and every line must be as PuTTY reads it, which templates, prose and truncated examples are not. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports no key, and the 30 first lines of a key file there are all in this repository's own detector sources and tests; in PuTTY 0.81's source (9.7 MB) it reports the four test keys of PuTTY's test suite and none of the 17 other first lines, which are in the documentation of the format and in code |
+| M2 provider tokens | The sample tokens that projects publish in their documentation and tests are reported, and so are the test keys that providers publish, such as Stripe's: a test key is a real key of a test account. Expired and revoked tokens are reported like live ones, because the detector works offline and asks no provider about a token | A token must have its provider's prefix, alphabet, length and parts, and a routable GitLab token its checksum; placeholders (`xxxx…`, `abcdef…`, `your_token_here`) and the `EXAMPLE` key IDs of AWS's documentation are not reported. Over 524 MB of text files (package sources, documentation, Python libraries and this repository) the detector reports no token, but outside this repository the corpus holds only 104 places where a known prefix starts a word (`sk-` 92, `pypi-` 10, `ASIA` 2); the samples of gitleaks and TruffleHog (T13) measure the other kinds |
 
 ### 15.3 Proposed rule additions (not part of this package unless approved)
 
