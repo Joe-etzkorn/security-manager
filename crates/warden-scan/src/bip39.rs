@@ -64,10 +64,10 @@
 //! Chinese phrases written without separators, words in compatibility forms (full-width letters)
 //! or French and Spanish words without their accents, more than two list words directly next to a
 //! phrase, unnumbered phrases laid out column by column, phrases split by a blank line unless
-//! numbered, and other seed formats (Electrum, Monero and SLIP-39 shares). The checksum is four to
-//! eight bits, so words that are not a phrase pass it by chance one time in 16 to 256: a numbered
-//! or one-per-line list of exactly 12 to 26 list words in random order is a false positive one
-//! time in 16 (`THREAT_MODEL.md` §15.2).
+//! numbered, and other seed formats: Monero seeds and SLIP-39 shares (Electrum seeds have their own
+//! detector, [`crate::electrum`]). The checksum is four to eight bits, so words that are not a
+//! phrase pass it by chance one time in 16 to 256: a numbered or one-per-line list of exactly 12
+//! to 26 list words in random order is a false positive one time in 16 (`THREAT_MODEL.md` §15.2).
 //!
 //! # Memory
 //!
@@ -75,18 +75,18 @@
 //! normalized, the word indices of every candidate, the bit buffer of the checksum, and the
 //! SHA-256 state and digest.
 
-mod checksum;
-mod scan;
-mod wordlist;
+pub(crate) mod checksum;
+pub(crate) mod scan;
+pub(crate) mod wordlist;
 
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 #[cfg(test)]
 mod tests;
 
 pub use wordlist::{Language, Languages};
 
-use crate::location::{Location, lines};
+use crate::location::Location;
 
 /// A recovery phrase found in a text. It holds where the phrase is and which lists it is valid in,
 /// never a word of it, so it can be logged and reported as it is.
@@ -104,9 +104,12 @@ pub struct Phrase {
 /// Every recovery phrase in `text`, in text order. The phrases do not overlap.
 #[must_use]
 pub fn find(text: &str) -> Vec<Phrase> {
-    let mut scanner = scan::Scanner::new();
-    for line in lines(text) {
-        scanner.line(&line);
-    }
-    scanner.finish()
+    scan::find(text, checksum::Checksum)
+        .into_iter()
+        .map(|finding| Phrase {
+            languages: finding.valid,
+            words: finding.words,
+            location: finding.location,
+        })
+        .collect()
 }

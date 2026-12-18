@@ -1,0 +1,37 @@
+# line	case	type	words	seed
+30	SEED_TEST_CASES[english]	segwit	12	wild father tree among universe such mobile favorite target dynamic credit identify
+34	SEED_TEST_CASES[english_with_passphrase]	segwit	12	wild father tree among universe such mobile favorite target dynamic credit identify
+40	SEED_TEST_CASES[japanese]	standard	12	なのか ひろい しなん まなぶ つぶす さがす おしゃれ かわく おいかける けさき かいとう さたん
+46	SEED_TEST_CASES[japanese_with_passphrase]	standard	12	なのか ひろい しなん まなぶ つぶす さがす おしゃれ かわく おいかける けさき かいとう さたん
+54	SEED_TEST_CASES[chinese]	segwit	12	眼 悲 叛 改 节 跃 衡 响 疆 股 遂 冬
+61	SEED_TEST_CASES[chinese_with_passphrase]	segwit	12	眼 悲 叛 改 节 跃 衡 响 疆 股 遂 冬
+70	SEED_TEST_CASES[spanish]	standard	12	almíbar tibio superar vencer hacha peatón príncipe matar consejo polen vehículo odisea
+76	SEED_TEST_CASES[spanish_with_passphrase]	standard	12	almíbar tibio superar vencer hacha peatón príncipe matar consejo polen vehículo odisea
+84	SEED_TEST_CASES[spanish2]	segwit	12	equipo fiar auge langosta hacha calor trance cubrir carro pulmón oro áspero
+91	SEED_TEST_CASES[spanish3]	segwit	12	vidrio jabón muestra pájaro capucha eludir feliz rotar fogata pez rezar oír
+177	Test_seeds.mnemonics	old	12	cell dumb heartbeat north boom tease ship baby bright kingdom rare squeeze
+178	Test_seeds.mnemonics	old	24	cell dumb heartbeat north boom tease cell dumb heartbeat north boom tease cell dumb heartbeat north boom tease cell dumb heartbeat north boom tease 
+179	Test_seeds.mnemonics	-	12	cell dumb heartbeat north boom tease ship baby bright kingdom rare badword
+180	Test_seeds.mnemonics	old	12	cElL DuMb hEaRtBeAt nOrTh bOoM TeAsE ShIp bAbY BrIgHt kInGdOm rArE SqUeEzE
+181	Test_seeds.mnemonics	old	12	   cElL  DuMb hEaRtBeAt nOrTh bOoM  TeAsE ShIp    bAbY BrIgHt kInGdOm rArE SqUeEzE   
+183	Test_seeds.mnemonics	old	12	hurry idiot prefer sunset mention mist jaw inhale impossible kingdom rare squeeze
+184	Test_seeds.mnemonics	old	12	early given garden bond decay curtain companion random storm chair learn lust
+185	Test_seeds.mnemonics	old	12	bond decay curtain bond decay curtain bond decay curtain bond decay curtain
+187	Test_seeds.mnemonics	standard	13	cram swing cover prefer miss modify ritual silly deliver chunk behind inform able
+188	Test_seeds.mnemonics	-	12	cram swing cover prefer miss modify ritual silly deliver chunk behind inform
+189	Test_seeds.mnemonics	standard	12	ostrich security deer aunt climb inner alpha arm mutual marble solid task
+190	Test_seeds.mnemonics	standard	12	OSTRICH SECURITY DEER AUNT CLIMB INNER ALPHA ARM MUTUAL MARBLE SOLID TASK
+191	Test_seeds.mnemonics	standard	12	   oStRiCh sEcUrItY DeEr aUnT ClImB       InNeR AlPhA ArM MuTuAl mArBlE   SoLiD TaSk  
+193	Test_seeds.mnemonics	2fa	12	science dawn member doll dutch real can brick knife deny drive list
+194	Test_seeds.mnemonics	-	12	science dawn member doll dutch real ca brick knife deny drive list
+195	Test_seeds.mnemonics	2fa	12	 sCience dawn   member doll Dutch rEAl can brick knife deny drive  lisT
+197	Test_seeds.mnemonics	2fa	25	bind clever room kidney crucial sausage spy edit canvas soul liquid ribbon slam open alpha suffer gate relax voice carpet law hill woman tonight abstract
+198	Test_seeds.mnemonics	2fa	25	  bInd cLEveR    room kidney crucial sausage spy edit canvas soul liquid ribbon SLAM open alpha suffer gate relax voice carpet law hill woman tonight abstract 
+200	Test_seeds.mnemonics	2fa	24	sibling leg cable timber patient foot occur plate travel finger chef scale radio citizen promote immune must chef fluid sea sphere common acid lab
+202	Test_seeds.mnemonics	segwit	12	frost pig brisk excite novel report camera enlist axis nation novel desert
+203	Test_seeds.mnemonics	segwit	12	  fRoSt pig brisk excIte novel rePort CamEra enlist axis nation nOVeL dEsert 
+205	Test_seeds.mnemonics	standard	1	x8
+206	Test_seeds.mnemonics	segwit	1	9dk
+207	Test_seeds.mnemonics	segwit	2	abandon bike
+208	Test_seeds.mnemonics	2fa_segwit	1	6vs
+209	Test_seeds.mnemonics	2fa_segwit	2	agree install

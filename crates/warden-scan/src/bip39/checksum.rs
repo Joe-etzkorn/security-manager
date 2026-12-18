@@ -11,7 +11,34 @@ mod tests;
 use sha2::{Digest as _, Sha256};
 use zeroize::{Zeroize as _, Zeroizing};
 
+use super::scan::Check;
 use super::wordlist::{Ids, Language, Languages, index};
+
+/// The check of the BIP-39 detector: a candidate is a phrase of 12, 15, 18, 21 or 24 words that is
+/// valid in at least one list (see [`validate`]).
+pub(super) struct Checksum;
+
+impl Check for Checksum {
+    type Valid = Languages;
+
+    /// The longest phrase length that fits in 12 to 26 words, so up to two list words next to a
+    /// phrase do not hide it.
+    fn lengths(&self, words: usize) -> &'static [usize] {
+        match words {
+            12..=14 => &[12],
+            15..=17 => &[15],
+            18..=20 => &[18],
+            21..=23 => &[21],
+            24..=26 => &[24],
+            _ => &[],
+        }
+    }
+
+    fn check(&self, ids: &[Ids]) -> Option<Languages> {
+        let languages = validate(ids);
+        (!languages.is_empty()).then_some(languages)
+    }
+}
 
 /// The lists in which `words` is a valid phrase: every word is in the list, the checksum holds,
 /// and the words are not in list order (see [`sorted`]). Empty when the number of words is not one
@@ -93,7 +120,9 @@ fn checksum_holds(
 /// way the list is, laid out a dozen or more to a line or one per line. Such text passes the
 /// checksum by chance in one window out of 16 to 256, so it is not reported. A random phrase is in
 /// this order with a probability below 2 in 12!, about 1 in 240 million.
-fn sorted(words: &[Ids], language: Language) -> bool {
+///
+/// Only meaningful when every word is in `language`: an absent word compares below every index.
+pub(crate) fn sorted(words: &[Ids], language: Language) -> bool {
     let rising = words
         .windows(2)
         .all(|pair| matches!(pair, [a, b] if index(a, language) < index(b, language)));
@@ -111,7 +140,7 @@ fn sorted(words: &[Ids], language: Language) -> bool {
 /// phrase. So do the public test phrases made from patterned entropy, such as `abandon` eleven
 /// times and `about` from sixteen zero bytes. None of them is a secret, so none is reported. A
 /// phrase made from random entropy repeats that much with a probability below 1 in 10^13.
-fn repetitive(words: &[Ids]) -> bool {
+pub(crate) fn repetitive(words: &[Ids]) -> bool {
     let mut distinct = 0_usize;
     let mut most = 0_usize;
     for (at, ids) in words.iter().enumerate() {

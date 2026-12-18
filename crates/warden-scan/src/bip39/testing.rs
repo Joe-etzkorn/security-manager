@@ -79,7 +79,7 @@ pub(super) fn vectors() -> &'static [Vector] {
 }
 
 /// The words of `language`'s list, in list order.
-pub(super) fn words(language: Language) -> Vec<&'static str> {
+pub(crate) fn words(language: Language) -> Vec<&'static str> {
     language.list().lines().collect()
 }
 
@@ -102,7 +102,7 @@ fn find_position(language: Language, word: &str) -> Option<usize> {
 }
 
 /// The index of `word` in `language`'s list.
-pub(super) fn position(language: Language, word: &str) -> usize {
+pub(crate) fn position(language: Language, word: &str) -> usize {
     find_position(language, word)
         .unwrap_or_else(|| panic!("{word} is not in the {} list", language.name()))
 }
@@ -223,7 +223,7 @@ pub(super) fn encode(entropy: &[u8], language: Language) -> Vec<&'static str> {
 }
 
 /// The indices in every list of each of `words`, found as the scanner finds them.
-pub(super) fn ids(words: &[&str]) -> Vec<Ids> {
+pub(crate) fn ids(words: &[&str]) -> Vec<Ids> {
     words
         .iter()
         .map(|word| {
@@ -240,7 +240,7 @@ pub(super) fn ids(words: &[&str]) -> Vec<Ids> {
 /// applies: a base letter and a mark become the precomposed letter, and conjoining jamo become a
 /// syllable (the Unicode Standard §3.12, written out here apart from the normalizer). DT-wordlists
 /// checks the result against Python's NFC of every list.
-pub(super) fn compose(word: &str) -> String {
+pub(crate) fn compose(word: &str) -> String {
     let inverse = ('\u{C0}'..='\u{FF}')
         .chain('\u{3040}'..='\u{309F}')
         .filter_map(|c| decomposition(c).map(|pair| (pair, c)))

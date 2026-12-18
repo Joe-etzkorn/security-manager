@@ -182,6 +182,21 @@ pub(crate) fn index(ids: &Ids, language: Language) -> Option<u16> {
         .filter(|&index| index != ABSENT)
 }
 
+/// The word at `index` in `language`'s list, in NFKD form, or `None` past the end of the list.
+pub(crate) fn word(language: Language, index: u16) -> Option<&'static str> {
+    words(language).get(usize::from(index)).copied()
+}
+
+/// The words of `language`'s list in list order, built on first use of each list.
+fn words(language: Language) -> &'static [&'static str] {
+    static WORDS: [OnceLock<Vec<&'static str>>; LANGUAGES] = [const { OnceLock::new() }; LANGUAGES];
+    WORDS.get(language.position()).map_or(&[], |words| {
+        words
+            .get_or_init(|| language.list().lines().collect())
+            .as_slice()
+    })
+}
+
 /// The [`Ids`] of a word already in list form, or `None` when no list holds it.
 fn lookup(word: &str) -> Option<Ids> {
     table().get(word).copied()

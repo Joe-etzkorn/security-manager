@@ -1,5 +1,9 @@
-//! The pass over a text that finds the candidate phrases of each layout and checks them (see the
-//! parent module for the layouts).
+//! The pass over a text that finds the candidates of each layout and checks them (see the parent
+//! module for the layouts).
+//!
+//! The pass reads words of the BIP-39 lists and is shared by the detectors of seeds written with
+//! them: the BIP-39 detector and the Electrum detector. Each detector says, through [`Check`],
+//! which numbers of words a candidate may have and what makes its words a seed.
 
 #[cfg(test)]
 mod tests;
@@ -8,25 +12,27 @@ use std::collections::BTreeMap;
 
 use zeroize::{Zeroize, Zeroizing};
 
-use super::Phrase;
-use super::checksum::validate;
-use super::wordlist::{ABSENT, Ids, LANGUAGES, Languages, Normalizer};
-use crate::location::{Line, Location, Position};
+use super::wordlist::{ABSENT, Ids, LANGUAGES, Normalizer};
+use crate::location::{Line, Location, Position, lines};
 
-/// Fewest words in a phrase.
-const MIN_WORDS: usize = 12;
-
-/// Most words a candidate may have and still be checked: the longest phrase, 24 words, and two
-/// list words next to it. A longer sequence of list words is a word list or prose, not a phrase.
+/// Most list words in a row that are kept for a check: the longest BIP-39 phrase, 24 words, and
+/// two list words next to it. A longer sequence of list words is a word list or prose, not a seed,
+/// and is not checked.
 const MAX_CANDIDATE: usize = 26;
 
 /// Highest number that marks a word of a numbered layout.
 const MAX_NUMBER: usize = 24;
 
 /// Whether `c` belongs to a word: a letter of any script, or one of the combining marks that the
-/// NFKD forms of list words hold (the Latin accents and the kana sound marks).
-pub(super) fn is_word_char(c: char) -> bool {
-    c.is_alphabetic() || matches!(c, '\u{300}'..='\u{36F}' | '\u{3099}' | '\u{309A}')
+/// NFKD forms of list words hold.
+pub(crate) fn is_word_char(c: char) -> bool {
+    c.is_alphabetic() || is_mark(c)
+}
+
+/// Whether `c` is one of the combining marks that the NFKD forms of list words hold: the Latin
+/// accents and the kana sound marks.
+pub(crate) const fn is_mark(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36F}' | '\u{3099}' | '\u{309A}')
 }
 
 /// The layout a candidate was read in. When two valid candidates overlap and have as many words,
@@ -101,38 +107,85 @@ impl Zeroize for Word {
     }
 }
 
+/// What a detector checks in the candidates the pass finds.
+pub(crate) trait Check {
+    /// What a valid candidate yields, such as the lists in which it is valid.
+    type Valid: Copy;
+
+    /// The numbers of words a seed may have, longest first, when `words` list words are read in a
+    /// row or numbered from 1 without a gap. Empty when no seed is read from that many.
+    ///
+    /// A line, block or column of `words` list words is checked in windows of each length in turn,
+    /// from the window that ends with the sequence back to the one that starts it; a numbered
+    /// layout is checked from word 1 for each length in turn. The first valid window is recorded.
+    /// A length of 0 or above `words` gives no window.
+    fn lengths(&self, words: usize) -> &'static [usize];
+
+    /// What the candidate whose words have these indices, in this order, yields when it is valid.
+    fn check(&self, ids: &[Ids]) -> Option<Self::Valid>;
+}
+
+/// A valid candidate: what its check yields, how many words it has and where it is.
+pub(crate) struct Finding<V> {
+    /// What the check yields.
+    pub(crate) valid: V,
+    /// Number of words.
+    pub(crate) words: usize,
+    /// From the first character of the earliest word to the last character of the latest.
+    pub(crate) location: Location,
+}
+
+/// Every valid candidate in `text`, in text order. The candidates do not overlap.
+pub(crate) fn find<C: Check>(text: &str, check: C) -> Vec<Finding<C::Valid>> {
+    let mut scanner = Scanner::new(check);
+    for line in lines(text) {
+        scanner.line(&line);
+    }
+    scanner.finish()
+}
+
 /// A candidate found valid, before overlaps are resolved.
-struct Found {
+struct Found<V> {
     /// The layout it was read in.
     layout: Layout,
-    /// Lists in which it is valid.
-    languages: Languages,
+    /// What its check yields.
+    valid: V,
     /// Number of words.
     words: usize,
     /// From the earliest word to the latest.
     location: Location,
 }
 
-/// Checks the candidate whose words have these indices and spans, in this order, and records it
-/// if it is valid.
-fn check(ids: &[Ids], spans: &[Span], layout: Layout, found: &mut Vec<Found>) -> bool {
-    let languages = validate(ids);
-    match spans.iter().copied().reduce(Span::cover) {
-        Some(span) if !languages.is_empty() => {
-            found.push(Found {
-                layout,
-                languages,
-                words: ids.len(),
-                location: Location {
-                    start: span.start,
-                    end: span.end,
-                    first: span.first,
-                    last: span.last,
-                },
-            });
-            true
-        }
-        _ => false,
+/// A detector's check and the valid candidates found so far.
+struct Checked<C: Check> {
+    /// The check.
+    check: C,
+    /// Valid candidates.
+    found: Vec<Found<C::Valid>>,
+}
+
+impl<C: Check> Checked<C> {
+    /// Checks the candidate whose words have these indices and spans, in this order, and records it
+    /// if it is valid.
+    fn candidate(&mut self, ids: &[Ids], spans: &[Span], layout: Layout) -> bool {
+        let Some(span) = spans.iter().copied().reduce(Span::cover) else {
+            return false;
+        };
+        let Some(valid) = self.check.check(ids) else {
+            return false;
+        };
+        self.found.push(Found {
+            layout,
+            valid,
+            words: ids.len(),
+            location: Location {
+                start: span.start,
+                end: span.end,
+                first: span.first,
+                last: span.last,
+            },
+        });
+        true
     }
 }
 
@@ -170,22 +223,24 @@ impl Sequence {
 
     /// Ends the sequence: checks it, then wipes it.
     ///
-    /// A sequence of 12 to 26 words is checked in windows of the longest phrase length that fits,
-    /// so up to two list words before or after the phrase do not hide it: first the window that
-    /// ends with the sequence, since labels usually come first, then one word earlier, and so on.
-    /// The first valid window is recorded.
-    fn finish(&mut self, layout: Layout, found: &mut Vec<Found>) {
+    /// The sequence is checked in windows of each length the check gives for its number of
+    /// words, so list words before or after a seed do not hide it: first the window that ends
+    /// with the sequence, since labels usually come first, then one word earlier, and so on. The
+    /// first valid window is recorded.
+    fn finish<C: Check>(&mut self, layout: Layout, checked: &mut Checked<C>) {
         let len = self.len;
         // `get` fails when more words were pushed than kept: such a sequence is not checked.
-        if len >= MIN_WORDS
-            && let (Some(ids), Some(spans)) = (self.ids.get(..len), self.spans.get(..len))
-        {
-            // `len` is at least 12, so the window is at least 12 words long, and `windows`, which
-            // panics on a length of 0, cannot panic.
-            let window = len - len % 3;
-            for (ids, spans) in ids.windows(window).zip(spans.windows(window)).rev() {
-                if check(ids, spans, layout, found) {
-                    break;
+        if let (Some(ids), Some(spans)) = (self.ids.get(..len), self.spans.get(..len)) {
+            'lengths: for &length in checked.check.lengths(len) {
+                // The window that ends at `end` starts at `end - length`. A length above `len`
+                // gives no end, and one of 0 gives empty windows, which are never valid.
+                for end in (length..=len).rev() {
+                    let window = end - length..end;
+                    if let (Some(ids), Some(spans)) = (ids.get(window.clone()), spans.get(window))
+                        && checked.candidate(ids, spans, layout)
+                    {
+                        break 'lengths;
+                    }
                 }
             }
         }
@@ -216,11 +271,11 @@ impl Numbered {
     }
 
     /// Puts `word` in `slot`, below [`MAX_NUMBER`]. A slot already held starts a new layout: the
-    /// text lists another phrase.
-    fn add(&mut self, slot: usize, word: &Word, found: &mut Vec<Found>) {
+    /// text lists another seed.
+    fn add<C: Check>(&mut self, slot: usize, word: &Word, checked: &mut Checked<C>) {
         let bit = 1_u32 << slot;
         if self.held & bit != 0 {
-            self.finish(found);
+            self.finish(checked);
         }
         if let (Some(ids), Some(span)) = (self.ids.get_mut(slot), self.spans.get_mut(slot)) {
             *ids = word.ids;
@@ -231,17 +286,22 @@ impl Numbered {
 
     /// Ends the layout: checks it, then wipes it.
     ///
-    /// The words numbered 1 to `m` without a gap are a candidate when `m` is 12 or more; the
-    /// first `m` rounded down to a phrase length are checked in the order of their numbers.
-    fn finish(&mut self, found: &mut Vec<Found>) {
+    /// The words numbered 1 to `m` without a gap are checked in the order of their numbers: the
+    /// first words, as many as each length the check gives for `m` in turn, until one is valid.
+    fn finish<C: Check>(&mut self, checked: &mut Checked<C>) {
         let count = (0..MAX_NUMBER)
             .take_while(|&slot| self.held & 1 << slot != 0)
             .count();
-        let words = count - count % 3;
-        if count >= MIN_WORDS
-            && let (Some(ids), Some(spans)) = (self.ids.get(..words), self.spans.get(..words))
-        {
-            check(ids, spans, Layout::Numbered, found);
+        // `count` is at most [`MAX_NUMBER`], the number of slots, so the first `get` holds, and
+        // the second fails for a length above `count`.
+        if let (Some(ids), Some(spans)) = (self.ids.get(..count), self.spans.get(..count)) {
+            for &length in checked.check.lengths(count) {
+                if let (Some(ids), Some(spans)) = (ids.get(..length), spans.get(..length))
+                    && checked.candidate(ids, spans, Layout::Numbered)
+                {
+                    break;
+                }
+            }
         }
         self.ids.zeroize();
         self.held = 0;
@@ -250,10 +310,10 @@ impl Numbered {
 
 /// The characters between two words, or before the first word or after the last word of a line.
 ///
-/// The characters that may stand between the words of a written-down phrase are "soft":
+/// The characters that may stand between the words of a written-down seed are "soft":
 /// whitespace, digits, the separators `, ; |` and their CJK forms, the label marks `. : =`,
 /// brackets, quotes, dashes, `# * + >`, bullets and the byte order mark. Any other character is
-/// "hard" and ends a phrase.
+/// "hard" and ends a seed.
 #[derive(Clone, Copy, Default)]
 struct Gap {
     /// Holds a hard character.
@@ -310,7 +370,7 @@ impl Gap {
         }
     }
 
-    /// Whether two words with this gap between them can be words of one phrase: the gap is soft,
+    /// Whether two words with this gap between them can be words of one seed: the gap is soft,
     /// it separates, and a label mark in it comes with a digit. So `1. word 2. word` and
     /// `word, word` join, while `seed: word` and `word.word` do not.
     const fn joins(&self) -> bool {
@@ -372,11 +432,11 @@ struct Token {
 }
 
 /// The state of the pass over a text.
-pub(super) struct Scanner {
+struct Scanner<C: Check> {
     /// The word being read, in list form.
     normalizer: Normalizer,
-    /// Valid candidates.
-    found: Vec<Found>,
+    /// The check, and the valid candidates.
+    checked: Checked<C>,
     /// The current line candidate.
     run: Sequence,
     /// The current block candidate.
@@ -398,12 +458,15 @@ pub(super) struct Scanner {
     pending_slot: usize,
 }
 
-impl Scanner {
+impl<C: Check> Scanner<C> {
     /// A scanner at the start of a text.
-    pub(super) fn new() -> Self {
+    fn new(check: C) -> Self {
         Self {
             normalizer: Normalizer::new(),
-            found: Vec::new(),
+            checked: Checked {
+                check,
+                found: Vec::new(),
+            },
             run: Sequence::new(),
             block: Sequence::new(),
             column: Sequence::new(),
@@ -417,7 +480,7 @@ impl Scanner {
     }
 
     /// Reads the next line.
-    pub(super) fn line(&mut self, line: &Line<'_>) {
+    fn line(&mut self, line: &Line<'_>) {
         let mut facts = LineFacts::default();
         let mut gap = Gap::default();
         let mut token: Option<Token> = None;
@@ -453,13 +516,13 @@ impl Scanner {
         self.line_end(&mut facts, &gap);
     }
 
-    /// Ends the text and returns the phrases found.
-    pub(super) fn finish(mut self) -> Vec<Phrase> {
-        self.run.finish(Layout::Line, &mut self.found);
-        self.block.finish(Layout::Block, &mut self.found);
-        self.column.finish(Layout::Column, &mut self.found);
-        self.numbered.finish(&mut self.found);
-        resolve(core::mem::take(&mut self.found))
+    /// Ends the text and returns the valid candidates that do not overlap.
+    fn finish(mut self) -> Vec<Finding<C::Valid>> {
+        self.run.finish(Layout::Line, &mut self.checked);
+        self.block.finish(Layout::Block, &mut self.checked);
+        self.column.finish(Layout::Column, &mut self.checked);
+        self.numbered.finish(&mut self.checked);
+        resolve(core::mem::take(&mut self.checked.found))
     }
 
     /// Reads a word that `before` precedes on its line.
@@ -475,7 +538,7 @@ impl Scanner {
             && before.slot().is_some()
         {
             self.numbered
-                .add(self.pending_slot, &pending, &mut self.found);
+                .add(self.pending_slot, &pending, &mut self.checked);
             facts.numbered = true;
         }
 
@@ -498,12 +561,12 @@ impl Scanner {
             };
             let inline = !first && facts.last_listed && before.joins();
             if !inline {
-                self.run.finish(Layout::Line, &mut self.found);
+                self.run.finish(Layout::Line, &mut self.checked);
             }
             self.run.push(&word);
             let wrapped = tail.is_some_and(|suffix| Gap::across(&suffix, before).joins());
             if !inline && !wrapped {
-                self.block.finish(Layout::Block, &mut self.found);
+                self.block.finish(Layout::Block, &mut self.checked);
             }
             self.block.push(&word);
             if first {
@@ -514,8 +577,8 @@ impl Scanner {
                 self.pending_slot = slot;
             }
         } else {
-            self.run.finish(Layout::Line, &mut self.found);
-            self.block.finish(Layout::Block, &mut self.found);
+            self.run.finish(Layout::Line, &mut self.checked);
+            self.block.finish(Layout::Block, &mut self.checked);
         }
         facts.words += 1;
         facts.last_listed = ids.is_some();
@@ -529,18 +592,18 @@ impl Scanner {
             && !suffix.hard
         {
             self.numbered
-                .add(self.pending_slot, &pending, &mut self.found);
+                .add(self.pending_slot, &pending, &mut self.checked);
             facts.numbered = true;
         }
-        self.run.finish(Layout::Line, &mut self.found);
+        self.run.finish(Layout::Line, &mut self.checked);
 
         if facts.words == 0 {
             // A blank line ends the block and the column. A line with other characters but no
             // word, such as a rule or a table border, is passed over.
             if !suffix.visible {
-                self.block.finish(Layout::Block, &mut self.found);
+                self.block.finish(Layout::Block, &mut self.checked);
                 self.block_tail = None;
-                self.column.finish(Layout::Column, &mut self.found);
+                self.column.finish(Layout::Column, &mut self.checked);
                 self.column_tail = None;
             }
             return;
@@ -549,7 +612,7 @@ impl Scanner {
         if facts.last_listed && !suffix.hard {
             self.block_tail = Some(*suffix);
         } else {
-            self.block.finish(Layout::Block, &mut self.found);
+            self.block.finish(Layout::Block, &mut self.checked);
             self.block_tail = None;
         }
 
@@ -560,37 +623,39 @@ impl Scanner {
                     .column_tail
                     .is_some_and(|tail| Gap::across(&tail, &facts.prefix).joins());
                 if !joined {
-                    self.column.finish(Layout::Column, &mut self.found);
+                    self.column.finish(Layout::Column, &mut self.checked);
                 }
                 self.column.push(&word);
                 self.column_tail = Some(*suffix);
             }
             _ => {
-                self.column.finish(Layout::Column, &mut self.found);
+                self.column.finish(Layout::Column, &mut self.checked);
                 self.column_tail = None;
             }
         }
 
         // A line with words but no numbered word ends the numbered layout.
         if !facts.numbered {
-            self.numbered.finish(&mut self.found);
+            self.numbered.finish(&mut self.checked);
         }
     }
 }
 
 /// Keeps the valid candidates that do not overlap, in text order.
 ///
-/// Candidates with more words go first: a longer phrase passes its checksum by chance far more
-/// rarely (1 in 256 for 24 words against 1 in 16 for 12), so of two overlapping candidates the
-/// longer one is the likelier phrase. Among equals the layout decides, then the position.
-fn resolve(mut found: Vec<Found>) -> Vec<Phrase> {
+/// Candidates with more words go first: a longer BIP-39 phrase passes its checksum by chance far
+/// more rarely (1 in 256 for 24 words against 1 in 16 for 12), so of two overlapping candidates
+/// the longer one is the likelier phrase. An Electrum version passes by chance about as rarely for
+/// 12 words as for 13, and the same order serves. Among equals the layout decides, then the
+/// position.
+fn resolve<V>(mut found: Vec<Found<V>>) -> Vec<Finding<V>> {
     found.sort_by(|a, b| {
         b.words
             .cmp(&a.words)
             .then(a.layout.cmp(&b.layout))
             .then(a.location.start.cmp(&b.location.start))
     });
-    let mut kept = BTreeMap::<usize, Phrase>::new();
+    let mut kept = BTreeMap::<usize, Finding<V>>::new();
     for candidate in found {
         let Location { start, end, .. } = candidate.location;
         // Kept candidates do not overlap, so only the last one starting before `end` can reach
@@ -598,12 +663,12 @@ fn resolve(mut found: Vec<Found>) -> Vec<Phrase> {
         let overlaps = kept
             .range(..end)
             .next_back()
-            .is_some_and(|(_, phrase)| phrase.location.end > start);
+            .is_some_and(|(_, finding)| finding.location.end > start);
         if !overlaps {
             kept.insert(
                 start,
-                Phrase {
-                    languages: candidate.languages,
+                Finding {
+                    valid: candidate.valid,
                     words: candidate.words,
                     location: candidate.location,
                 },
